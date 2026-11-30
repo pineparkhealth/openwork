@@ -28,7 +28,7 @@ import { createSystemProxyRelay, systemProxyRelayEnv } from "./system-proxy-rela
 import { pickRemoteDebugPort, remoteDebugMenuItems, remoteDebugRelaunchArgs, resolveRemoteDebugPort } from "./remote-debug-port.mjs";
 import { registerSessionPins } from "./session-pins.mjs";
 import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
-import { MANAGED_UPDATES_MESSAGE, readMacosManagedUpdatePolicy } from "./managed-updates.mjs";
+import { MANAGED_UPDATES_MESSAGE, readManagedUpdatePolicy } from "./managed-updates.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
 import { createPrivateTextFilter } from "./private-text-filter.mjs";
@@ -2682,9 +2682,10 @@ const desktopCommandHandlers = {
   },
   "updaterEnvironment": async (event, ...args) => {
       const executablePath = app.isPackaged ? app.getPath("exe") : process.execPath;
-      const managedPolicy = await readMacosManagedUpdatePolicy({
+      const managedPolicy = await readManagedUpdatePolicy({
         platform: process.platform,
         domain: DESKTOP_DISTRIBUTION.appIdentifier,
+        env: process.env,
       });
       return {
         supported: !managedPolicy.managed,

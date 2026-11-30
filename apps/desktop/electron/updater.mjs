@@ -7,7 +7,7 @@ import {
   MACOS_MANAGED_UPDATE_DOMAIN,
   MANAGED_UPDATES_MESSAGE,
   MANAGED_UPDATES_REASON,
-  readMacosManagedUpdatePolicy,
+  readManagedUpdatePolicy as readOsManagedUpdatePolicy,
 } from "./managed-updates.mjs";
 import {
   cacheVerifiedRecoveryArtifact,
@@ -356,7 +356,7 @@ export function registerUpdaterIpc({
   platform = process.platform,
   arch = process.arch,
   env = process.env,
-  readManagedUpdatePolicy = () => readMacosManagedUpdatePolicy({ platform, domain: appIdentifier }),
+  readManagedUpdatePolicy = () => readOsManagedUpdatePolicy({ platform, domain: appIdentifier, env }),
   // Throws while the installation still has to be activated. Until then no Den
   // is known, so the organization's allowed-versions policy cannot be honoured
   // and the renderer must not be able to check for, stage, or install updates.
@@ -501,6 +501,10 @@ export function registerUpdaterIpc({
     if (platform !== "darwin") {
       updater.autoInstallOnAppQuit = !sessionEnding;
       await updater.downloadUpdate();
+      if (await isManagedUpdatesEnabled()) {
+        await disarmManagedUpdater();
+        return false;
+      }
       return true;
     }
 
