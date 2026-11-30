@@ -2374,6 +2374,7 @@ export default {
   "settings.updates": "Updates",
   "settings.updates_desc": "Keep OpenWork up to date.",
   "settings.updates_desktop_only": "Updates are only available in the desktop app.",
+  "settings.updates_managed_by_it": "Updates are managed by your IT team",
   "settings.updates_not_supported": "Updates are not supported in this environment.",
   "settings.updates_title": "Updates",
   "settings.window_appearance_desc": "Customize window appearance.",

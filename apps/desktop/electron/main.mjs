@@ -28,6 +28,7 @@ import { createSystemProxyRelay, systemProxyRelayEnv } from "./system-proxy-rela
 import { pickRemoteDebugPort, remoteDebugMenuItems, remoteDebugRelaunchArgs, resolveRemoteDebugPort } from "./remote-debug-port.mjs";
 import { registerSessionPins } from "./session-pins.mjs";
 import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
+import { MANAGED_UPDATES_MESSAGE, readMacosManagedUpdatePolicy } from "./managed-updates.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
 import { createPrivateTextFilter } from "./private-text-filter.mjs";
@@ -1821,6 +1822,8 @@ const keepAwake = createKeepAwake({ powerSaveBlocker });
 /** Windows already watched so their keep-awake request ends when they close. */
 const keepAwakeSenders = new Set();
 
+let prepareUpdaterForQuit = async () => {};
+
 const quitSequencer = createQuitSequencer({
   stop: async () => {
     // No secret outlives the app, nor the wait for the rest to shut down.
@@ -1832,6 +1835,9 @@ const quitSequencer = createQuitSequencer({
       disposeRuntimeBeforeQuit(),
       uiControlServer.stop(),
       computerControl.reset(true),
+      prepareUpdaterForQuit().catch((error) => {
+        console.warn("[updater] prepareForQuit failed", error);
+      }),
     ]);
   },
   quit: () => {
@@ -2676,9 +2682,14 @@ const desktopCommandHandlers = {
   },
   "updaterEnvironment": async (event, ...args) => {
       const executablePath = app.isPackaged ? app.getPath("exe") : process.execPath;
+      const managedPolicy = await readMacosManagedUpdatePolicy({
+        platform: process.platform,
+        domain: DESKTOP_DISTRIBUTION.appIdentifier,
+      });
       return {
-        supported: true,
-        reason: null,
+        supported: !managedPolicy.managed,
+        managed: managedPolicy.managed,
+        reason: managedPolicy.managed ? MANAGED_UPDATES_MESSAGE : null,
         executablePath,
         appBundlePath:
           process.platform === "darwin"
@@ -3418,10 +3429,11 @@ if (isDevMode && !app.isPackaged) {
   });
 }
 registerMigrationIpc({ app, ipcMain });
-const { ensureAutoUpdater, holdInstallForSessionEnd } = registerUpdaterIpc({
+const { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit } = registerUpdaterIpc({
   app,
   ipcMain,
   getMainWindow: () => mainWindow,
+  appIdentifier: DESKTOP_DISTRIBUTION.appIdentifier,
   // All distributions intentionally share one application identifier, so they also
   // share Squirrel's ShipIt domain. Keep the shared default rather than
   // implying an isolation the bundle identifier cannot provide.
@@ -3435,6 +3447,7 @@ const { ensureAutoUpdater, holdInstallForSessionEnd } = registerUpdaterIpc({
   arch: process.arch,
   assertActivation: assertDesktopActivation,
 });
+prepareUpdaterForQuit = prepareForQuit;
 
 if (!app.requestSingleInstanceLock()) {
   if (isDevMode && !app.isPackaged) {

@@ -127,6 +127,7 @@ async function stageOnboardingUpdate(
   let currentVersion: string | null = null;
   try {
     const channelState = await updater.getChannel();
+    if (channelState.managed) return false;
     currentVersion = channelState.currentVersion;
     if (
       channelState.channel === "alpha" &&
@@ -146,6 +147,7 @@ async function stageOnboardingUpdate(
     }
 
     const update = await updater.check(channelState.channel, targetVersion);
+    if (update.managed || update.reason === "managed") return false;
     if (update.reason) {
       if (update.reason !== "unavailable") updateAnalytics.failed(currentVersion, "check");
       return false;

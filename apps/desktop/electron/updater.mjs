@@ -4,6 +4,12 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  MACOS_MANAGED_UPDATE_DOMAIN,
+  MANAGED_UPDATES_MESSAGE,
+  MANAGED_UPDATES_REASON,
+  readMacosManagedUpdatePolicy,
+} from "./managed-updates.mjs";
+import {
   cacheVerifiedRecoveryArtifact,
   compatibleRecoveryReleases,
   compareStableVersions,
@@ -300,16 +306,26 @@ export function staleUpdaterStateHome(app, env = process.env) {
 
 // Path of the ShipIt cache that, when stuck, keeps aborting future installs.
 // Exported for tests.
-export function staleUpdaterStatePaths(app, shipItDefaultsDomain = SHIP_IT_DEFAULTS_DOMAIN, env = process.env) {
-  if (process.platform !== "darwin") return [];
+export function staleUpdaterStatePaths(
+  app,
+  shipItDefaultsDomain = SHIP_IT_DEFAULTS_DOMAIN,
+  env = process.env,
+  platform = process.platform,
+) {
+  if (platform !== "darwin") return [];
   return [path.join(staleUpdaterStateHome(app, env), "Library", "Caches", shipItDefaultsDomain)];
 }
 
 // Remove a previously-failed, half-applied update so the next attempt starts
 // from a clean slate. A stuck `ShipIt` state (after "Too many attempts to
 // install, aborting update") can otherwise keep aborting future installs.
-async function cleanStaleUpdaterState(app, shipItDefaultsDomain) {
-  for (const target of staleUpdaterStatePaths(app, shipItDefaultsDomain)) {
+async function cleanStaleUpdaterState(
+  app,
+  shipItDefaultsDomain,
+  env = process.env,
+  platform = process.platform,
+) {
+  for (const target of staleUpdaterStatePaths(app, shipItDefaultsDomain, env, platform)) {
     try {
       await rm(target, { recursive: true, force: true });
     } catch (error) {
@@ -330,6 +346,7 @@ export function registerUpdaterIpc({
   getMainWindow,
   loadAutoUpdater = () => import("electron-updater"),
   manifestChannel = "latest",
+  appIdentifier = MACOS_MANAGED_UPDATE_DOMAIN,
   shipItDefaultsDomain = SHIP_IT_DEFAULTS_DOMAIN,
   writeDefaults = runDefaults,
   nativeStagingTimeoutMs = 120_000,
@@ -339,6 +356,7 @@ export function registerUpdaterIpc({
   platform = process.platform,
   arch = process.arch,
   env = process.env,
+  readManagedUpdatePolicy = () => readMacosManagedUpdatePolicy({ platform, domain: appIdentifier }),
   // Throws while the installation still has to be activated. Until then no Den
   // is known, so the organization's allowed-versions policy cannot be honoured
   // and the renderer must not be able to check for, stage, or install updates.
@@ -393,12 +411,47 @@ export function registerUpdaterIpc({
     }
   }
 
+  async function isManagedUpdatesEnabled() {
+    try {
+      const policy = await readManagedUpdatePolicy();
+      return policy?.managed === true;
+    } catch (error) {
+      console.warn("[updater] failed to read managed update policy", error);
+      return false;
+    }
+  }
+
+  async function disarmManagedUpdater() {
+    checkedUpdateVersion = null;
+    checkedUpdateTargetVersion = null;
+    checkedUpdateChannel = null;
+    updateDownloaded = false;
+    macStagedVersion = null;
+    stagedUpdate = null;
+    preventPendingUpdaterInstall(autoUpdaterInstance);
+    try {
+      autoUpdaterInstance?.closeServerIfExists?.();
+    } catch {
+      // Best-effort cleanup of any loopback Squirrel proxy server.
+    }
+    await cleanStaleUpdaterState(app, shipItDefaultsDomain, env, platform);
+  }
+
   async function ensureAutoUpdater() {
     if (!app.isPackaged) return null;
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return null;
+    }
     if (!autoUpdaterLoadPromise) {
       autoUpdaterLoadPromise = (async () => {
         try {
           const mod = await loadAutoUpdater();
+          if (await isManagedUpdatesEnabled()) {
+            autoUpdaterLoadPromise = null;
+            await disarmManagedUpdater();
+            return null;
+          }
           autoUpdaterInstance = mod.autoUpdater ?? mod.default?.autoUpdater ?? null;
           if (autoUpdaterInstance) {
             autoUpdaterInstance.autoDownload = false;
@@ -448,7 +501,7 @@ export function registerUpdaterIpc({
     if (platform !== "darwin") {
       updater.autoInstallOnAppQuit = !sessionEnding;
       await updater.downloadUpdate();
-      return;
+      return true;
     }
 
     updateDownloaded = false;
@@ -463,6 +516,10 @@ export function registerUpdaterIpc({
     // feed without starting Squirrel. Own that check so errors after ZIP transfer
     // and a stalled native stage cannot leave downloadUpdate pending forever.
     await updater.downloadUpdate();
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return false;
+    }
     const feedUrl = nativeUpdater.getFeedURL();
     if (!feedUrl) throw new Error("Native macOS update feed is unavailable.");
     await new Promise((resolve, reject) => {
@@ -493,8 +550,13 @@ export function registerUpdaterIpc({
         finish(error);
       }
     });
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return false;
+    }
     macStagedVersion = version;
     updater.autoInstallOnAppQuit = true;
+    return true;
   }
 
   async function resolveRecoveryArtifact(version) {
@@ -636,6 +698,10 @@ export function registerUpdaterIpc({
       }
       return { ok: true, action: "eval" };
     }
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return { ok: false, managed: true, reason: MANAGED_UPDATES_MESSAGE };
+    }
     if (compareStableVersions(release.version, resolveAppVersion(app)) === 0) {
       return { ok: false, reason: "That version is already installed." };
     }
@@ -668,7 +734,14 @@ export function registerUpdaterIpc({
         if (compareStableVersions(release.version, currentVersion) === null) {
           throw new Error("Installed version could not be validated.");
         }
-        await downloadAndStageUpdate(updater, release.version);
+        const staged = await downloadAndStageUpdate(updater, release.version);
+        if (!staged) {
+          return { ok: false, managed: true, reason: MANAGED_UPDATES_MESSAGE };
+        }
+        if (await isManagedUpdatesEnabled()) {
+          await disarmManagedUpdater();
+          return { ok: false, managed: true, reason: MANAGED_UPDATES_MESSAGE };
+        }
         updater.quitAndInstall(false, true);
         return { ok: true, action: "install" };
       } catch (error) {
@@ -709,11 +782,18 @@ export function registerUpdaterIpc({
   }));
 
   ipcMain.handle("openwork:updater:getChannel", async () => queueUpdaterOperation(async () => {
+    const managed = await isManagedUpdatesEnabled();
+    if (managed) await disarmManagedUpdater();
     const channel = await readElectronUpdaterChannel(app, manifestChannel);
-    return updaterChannelState(app, channel, null, manifestChannel);
+    return { ...updaterChannelState(app, channel, null, manifestChannel), managed };
   }));
 
   ipcMain.handle("openwork:updater:setChannel", async (_event, rawChannel) => queueUpdaterOperation(async () => {
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      const channel = await readElectronUpdaterChannel(app, manifestChannel);
+      return { ...updaterChannelState(app, channel, null, manifestChannel), managed: true };
+    }
     const channel = await writeElectronUpdaterChannel(app, rawChannel, manifestChannel);
     checkedUpdateVersion = null;
     checkedUpdateTargetVersion = null;
@@ -731,12 +811,23 @@ export function registerUpdaterIpc({
   }));
 
   ipcMain.handle("openwork:updater:check", async (_event, rawChannel, rawTargetVersion, options) => queueUpdaterOperation(async () => {
-    assertActivation();
     // A check selects a feed for this operation only. The persisted preference
     // belongs exclusively to setChannel so a stale check cannot undo a choice.
     const channel = rawChannel === undefined
       ? await readElectronUpdaterChannel(app, manifestChannel)
       : normalizeElectronUpdaterChannel(rawChannel, manifestChannel);
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return {
+        available: false,
+        managed: true,
+        reason: MANAGED_UPDATES_REASON,
+        totalBytes: null,
+        ...(options?.preserveStaged === true ? { stagedVersion: null } : {}),
+        ...updaterChannelState(app, channel, null, manifestChannel),
+      };
+    }
+    assertActivation();
     const preserveStaged = options?.preserveStaged === true;
     if (preserveStaged && updateDownloaded && stagedUpdate?.channel !== channel) {
       return {
@@ -809,6 +900,10 @@ export function registerUpdaterIpc({
   }));
 
   ipcMain.handle("openwork:updater:download", async () => queueUpdaterOperation(async () => {
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return { ok: false, managed: true, reason: MANAGED_UPDATES_REASON };
+    }
     assertActivation();
     const updater = await ensureAutoUpdater();
     if (!updater) return { ok: false, reason: "unavailable" };
@@ -843,8 +938,15 @@ export function registerUpdaterIpc({
       });
       // Clear any stuck ShipIt state from a prior aborted install so this
       // download applies cleanly on quit.
-      await cleanStaleUpdaterState(app, shipItDefaultsDomain);
-      await downloadAndStageUpdate(updater, checkedUpdateVersion);
+      await cleanStaleUpdaterState(app, shipItDefaultsDomain, env, platform);
+      const staged = await downloadAndStageUpdate(updater, checkedUpdateVersion);
+      if (!staged) {
+        return { ok: false, managed: true, reason: MANAGED_UPDATES_REASON };
+      }
+      if (await isManagedUpdatesEnabled()) {
+        await disarmManagedUpdater();
+        return { ok: false, managed: true, reason: MANAGED_UPDATES_REASON };
+      }
       stagedUpdate = { version: checkedUpdateVersion, channel: channelState.channel };
       updateDownloaded = true;
       // The main-process log is the only place an installed app records this;
@@ -858,6 +960,10 @@ export function registerUpdaterIpc({
   }));
 
   ipcMain.handle("openwork:updater:installAndRestart", async () => queueUpdaterOperation(async () => {
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+      return { ok: false, managed: true, reason: MANAGED_UPDATES_REASON };
+    }
     assertActivation();
     if (!updateDownloaded) return { ok: false, reason: "update-not-downloaded" };
     const updater = await ensureAutoUpdater();
@@ -884,5 +990,11 @@ export function registerUpdaterIpc({
     preventPendingUpdaterInstall(autoUpdaterInstance);
   }
 
-  return { ensureAutoUpdater, holdInstallForSessionEnd };
+  async function prepareForQuit() {
+    if (await isManagedUpdatesEnabled()) {
+      await disarmManagedUpdater();
+    }
+  }
+
+  return { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit };
 }

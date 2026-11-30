@@ -58,6 +58,65 @@ Deployment details worth knowing:
 - Clearing cloud configuration in the app removes bootstrap files entirely, so a fresh MDM-dropped config wins on the next launch.
 - `OPENWORK_DESKTOP_BOOTSTRAP_PATH` points a machine at an isolated bootstrap file for testing; legacy global configuration never crosses that boundary.
 
+## Managing macOS updates with MDM
+
+When IT distributes OpenWork updates through MDM (Jamf Pro, Microsoft Intune, Kandji, Mosyle, or Fleet), set a machine-level managed preference so OpenWork does not run in-app updates or trigger macOS administrator helper prompts for standard users.
+
+| Setting | Value |
+| --- | --- |
+| Preference domain (`PayloadType`) | `com.differentai.openwork` |
+| Key | `OpenWorkUpdateMode` |
+| Type | `string` |
+| Value | `managed` |
+
+OpenWork reads this key on macOS in precedence order from:
+
+1. `/Library/Managed Preferences/com.differentai.openwork.plist` (device-scoped MDM configuration profile)
+2. `/Library/Managed Preferences/<username>/com.differentai.openwork.plist` (user-scoped MDM configuration profile)
+3. `/Library/Preferences/com.differentai.openwork.plist` (machine-wide administrator preference)
+
+User-level preferences in `~/Library/Preferences/com.differentai.openwork.plist` are ignored, so standard users cannot enable or disable managed updates.
+
+### Example MDM preference payload
+
+Deploy a custom settings payload for preference domain `com.differentai.openwork` with the following property list:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>OpenWorkUpdateMode</key>
+  <string>managed</string>
+</dict>
+</plist>
+```
+
+If you provision machines with an MDM script instead of a configuration profile, write the machine-wide preference as root:
+
+```sh
+sudo defaults write /Library/Preferences/com.differentai.openwork OpenWorkUpdateMode -string managed
+```
+
+Verify the installed preference on a Mac:
+
+```sh
+plutil -extract OpenWorkUpdateMode raw -o - "/Library/Managed Preferences/com.differentai.openwork.plist"
+```
+
+### Runtime behavior when managed
+
+- **Takes effect immediately and offline.** The preference is read locally before sign-in and while offline. Neither Den organization settings nor in-app user settings can re-enable self-updates while `OpenWorkUpdateMode` is set to `managed`.
+- **No ShipIt or admin prompts.** OpenWork skips automatic and manual update checks, downloads, Squirrel staging, install-on-quit, and recovery installer launches. Any pending update downloaded before the policy took effect is disarmed and cleared instead of installed.
+- **Clear UI state.** **Settings > Updates** displays the current version and **Updates are managed by your IT team** instead of update, download, channel, or restart controls.
+- **Returning to self-updates.** Remove the configuration profile (or set `OpenWorkUpdateMode` to `self` in the higher-precedence managed profile) to restore standard in-app updates.
+
+### Delivering updates through MDM
+
+1. Download the signed macOS Enterprise release artifact (`openwork-enterprise-mac-arm64-<version>.dmg` for Apple Silicon, `openwork-enterprise-mac-x64-<version>.dmg` for Intel) from [GitHub Releases](https://github.com/different-ai/openwork/releases).
+2. Package or upload `OpenWork Enterprise.app` to your MDM software distribution workflow without modifying the signed app bundle.
+3. Deploy the new version to `/Applications/OpenWork Enterprise.app` on your managed Macs. Because MDM controls which version is installed, you do not need to duplicate version pinning in Den's Allowed desktop versions setting unless you also support unmanaged installs.
+
 ## What you do not push through MDM
 
 - **Activation.** The app writes `enterpriseActivation` into `desktop-bootstrap.json` only after a signed activation claim verifies. Do not provision this record yourself; a hand-written entry is not proof of a provisioned tenant, and the app treats it as incomplete.

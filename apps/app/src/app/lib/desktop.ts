@@ -176,14 +176,17 @@ declare global {
           channel: "stable" | "alpha";
           feedUrl: string;
           currentVersion: string;
+          managed?: boolean;
         }>;
         setChannel?: (channel: "stable" | "alpha") => Promise<{
           channel: "stable" | "alpha";
           feedUrl: string;
           currentVersion: string;
+          managed?: boolean;
         }>;
         check?: (channel?: "stable" | "alpha", targetVersion?: string, options?: { preserveStaged?: boolean }) => Promise<{
           available: boolean;
+          managed?: boolean;
           currentVersion?: string;
           totalBytes?: number | null;
           stagedVersion?: string | null;
@@ -194,8 +197,8 @@ declare global {
           feedUrl?: string;
           reason?: string;
         }>;
-        download?: () => Promise<{ ok: boolean; reason?: string }>;
-        installAndRestart?: () => Promise<{ ok: boolean; reason?: string }>;
+        download?: () => Promise<{ ok: boolean; managed?: boolean; reason?: string }>;
+        installAndRestart?: () => Promise<{ ok: boolean; managed?: boolean; reason?: string }>;
       };
       recovery?: {
         recordHealthy?: () => Promise<unknown>;

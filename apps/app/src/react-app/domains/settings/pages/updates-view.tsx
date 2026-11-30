@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { useEffect, useState } from "react";
-import { CircleAlert, Info } from "lucide-react";
+import { CircleAlert, Info, Lock } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ConfirmModal } from "../../../design-system/modals/confirm-modal";
@@ -62,7 +62,7 @@ export type UpdatesViewProps = {
   busy: boolean;
   webDeployment: boolean;
   appVersion: string | null;
-  updateEnv: { supported?: boolean; reason?: string | null } | null;
+  updateEnv: { supported?: boolean; managed?: boolean; reason?: string | null } | null;
   updateAutoCheck: boolean;
   toggleUpdateAutoCheck: () => void;
   updateAutoDownload: boolean;
@@ -118,6 +118,7 @@ export function UpdatesView(props: UpdatesViewProps) {
   const latestVersion = observedLatestVersion ?? (
     lastKnownVersion?.channel === props.releaseChannel ? lastKnownVersion?.version : null
   );
+  const updatesManaged = !props.webDeployment && props.updateEnv?.managed === true;
   const updatesSupported = !props.webDeployment && props.updateEnv?.supported !== false;
   const canDownload = updateState === "available" || Boolean(candidate);
   const statusLabel = checking
@@ -138,6 +139,27 @@ export function UpdatesView(props: UpdatesViewProps) {
     updateState === "ready" && props.anyActiveRuns
       ? t("settings.update_restart_active_tasks")
       : null;
+
+  if (updatesManaged) {
+    return (
+      <LayoutStack>
+        <LayoutSectionItem>
+          <dl data-testid="updates-versions" className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-3 text-sm">
+            <dt className="font-medium">{t("updates.current_version")}</dt>
+            <dd data-testid="updates-current-version" className="min-w-0 break-all text-right font-mono text-muted-foreground">
+              {props.appVersion ? `v${props.appVersion}` : "—"}
+            </dd>
+          </dl>
+          <Alert data-testid="updates-managed">
+            <Lock aria-hidden="true" />
+            <AlertDescription>
+              {props.updateEnv?.reason ?? t("settings.updates_managed_by_it")}
+            </AlertDescription>
+          </Alert>
+        </LayoutSectionItem>
+      </LayoutStack>
+    );
+  }
 
   return (
     <LayoutStack>
