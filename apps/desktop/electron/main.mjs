@@ -2252,7 +2252,7 @@ const desktopCommandHandlers = {
       return {
         version: app.getVersion(),
         gitSha: process.env.OPENWORK_GIT_SHA ?? null,
-        buildEpoch: process.env.OPENWORK_BUILD_EPOCH ?? null,
+        buildEpoch: app.isPackaged ? packagedBuildEpoch : process.env.OPENWORK_BUILD_EPOCH ?? null,
         openworkDevMode: process.env.OPENWORK_DEV_MODE === "1",
       };
   },
@@ -3432,7 +3432,17 @@ function updatePolicyDenOrigin(bootstrap) {
   const webOrigin = sandboxFeatureDenOrigin(bootstrap.baseUrl);
   return webOrigin === "https://app.openworklabs.com" ? "https://api.openworklabs.com" : webOrigin;
 }
-const updateGrace = createUpdateGraceStore(path.join(app.getPath("userData"), UPDATE_GRACE_FILENAME));
+function readPackagedBuildEpoch() {
+  if (!app.isPackaged) return null;
+  try {
+    const stamp = JSON.parse(readFileSync(path.join(app.getAppPath(), "openwork-build-info.json"), "utf8"));
+    return typeof stamp?.buildEpoch === "string" ? stamp.buildEpoch : null;
+  } catch {
+    return null;
+  }
+}
+const packagedBuildEpoch = readPackagedBuildEpoch();
+const updateGrace = createUpdateGraceStore(path.join(app.getPath("userData"), UPDATE_GRACE_FILENAME), packagedBuildEpoch);
 const readDesktopUpdatePolicy = createUpdatePolicyReader({
   distribution: DESKTOP_DISTRIBUTION.flavor,
   allowsGrace: () => {

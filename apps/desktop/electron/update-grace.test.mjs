@@ -3,13 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createUpdateGraceStore, PRE_ROLLOUT_ACTIVATION_CUTOFF, UPDATE_GRACE_FILENAME } from "./update-grace.mjs";
+import { createUpdateGraceStore, UPDATE_GRACE_FILENAME } from "./update-grace.mjs";
 import { createUpdatePolicyReader } from "./update-policy.mjs";
 
 const origin = "https://den.example.test";
 const apiOrigin = "https://api.den.example.test";
-const legacy = { activatedAt: "2026-11-30T12:00:00.000Z", denBaseUrl: origin };
-const fresh = { ...legacy, activatedAt: PRE_ROLLOUT_ACTIVATION_CUTOFF };
+const buildEpoch = new Date(2_000_000_000_000).toISOString();
+const legacy = { activatedAt: new Date(Date.parse(buildEpoch) - 1).toISOString(), denBaseUrl: origin };
+const fresh = { ...legacy, activatedAt: new Date(Date.parse(buildEpoch) + 1).toISOString() };
 
 async function setup(t) {
   const directory = await mkdtemp(join(tmpdir(), "openwork-update-grace-"));
@@ -20,8 +21,8 @@ async function setup(t) {
 for (const activation of [undefined, fresh, { ...legacy, activatedAt: "invalid" }, { ...legacy, denBaseUrl: "https://other.example.test" }]) {
   test(`no grace for missing, fresh or untrusted evidence: ${JSON.stringify(activation)}`, async t => {
     const file = await setup(t);
-    await createUpdateGraceStore(file).initialize(activation, origin, apiOrigin);
-    const restarted = createUpdateGraceStore(file);
+    await createUpdateGraceStore(file, buildEpoch).initialize(activation, origin, apiOrigin);
+    const restarted = createUpdateGraceStore(file, buildEpoch);
     await restarted.initialize(legacy, origin, apiOrigin);
     assert.equal(restarted.allows(legacy, origin, apiOrigin), false, "the original denial is not recalculated");
   });
@@ -30,17 +31,32 @@ for (const activation of [undefined, fresh, { ...legacy, activatedAt: "invalid" 
 test("an unreadable or invalid decision does not grant grace", async t => {
   const file = await setup(t);
   await writeFile(file, "{");
-  const store = createUpdateGraceStore(file);
+  const store = createUpdateGraceStore(file, buildEpoch);
   await store.initialize(legacy, origin, apiOrigin);
   assert.equal(store.allows(legacy, origin, apiOrigin), false);
 });
 
+for (const stamp of [undefined, "invalid"]) {
+  test(`missing or invalid build timestamp (${stamp}) fails closed and logs a warning`, async t => {
+    const file = await setup(t);
+    const warnings = [];
+    const store = createUpdateGraceStore(file, stamp, message => warnings.push(message));
+    await store.initialize(legacy, origin, apiOrigin);
+    assert.equal(store.allows(legacy, origin, apiOrigin), false);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /build time is missing or invalid/);
+    const later = createUpdateGraceStore(file, buildEpoch);
+    await later.initialize(legacy, origin, apiOrigin);
+    assert.equal(later.allows(legacy, origin, apiOrigin), false);
+  });
+}
+
 for (const answer of ["managed", "in_app"]) {
   test(`grace ends permanently when Den answers ${answer}`, async t => {
     const file = await setup(t);
-    const store = createUpdateGraceStore(file);
+    const store = createUpdateGraceStore(file, buildEpoch);
     await store.initialize(legacy, origin, apiOrigin);
-    const restarted = createUpdateGraceStore(file);
+    const restarted = createUpdateGraceStore(file, buildEpoch);
     await restarted.initialize(legacy, origin, apiOrigin);
     assert.equal(restarted.allows(legacy, origin, apiOrigin), true);
     assert.equal(restarted.allows(fresh, origin, apiOrigin), false);
@@ -61,7 +77,7 @@ for (const answer of ["managed", "in_app"]) {
     assert.deepEqual(await read(), { managed: answer === "managed", pending: false, policySource: "den" });
     mode = null;
     assert.equal((await read()).pending, true);
-    const afterReset = createUpdateGraceStore(file);
+    const afterReset = createUpdateGraceStore(file, buildEpoch);
     await afterReset.initialize(legacy, origin, apiOrigin);
     assert.equal(afterReset.allows(legacy, origin, apiOrigin), false, "a reinstall or data clear that preserves the receipt cannot reopen grace");
     for (const distribution of ["public", "cloud"]) {

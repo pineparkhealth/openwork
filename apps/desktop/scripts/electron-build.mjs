@@ -68,6 +68,7 @@ if (!process.argv.includes("--server-built")) {
 run(nodeCmd, [resolve(__dirname, "prepare-runtime-node-modules.mjs"), "--outdir", packagedRuntimeRoot], desktopRoot);
 run(nodeCmd, [resolve(__dirname, "prepare-packaged-sandbox-image.mjs"), "--outdir", resolve(desktopRoot, ".electron-runtime", "sandbox-image")], desktopRoot);
 writeSentryBuildConfig();
+writeFileSync(resolve(desktopRoot, ".electron-runtime", "openwork-build-info.json"), `${JSON.stringify({ buildEpoch: new Date().toISOString() })}\n`, "utf8");
 run(pnpmCmd, ["--filter", "@openwork/free-auto", "build"], repoRoot);
 run(nodeCmd, [resolve(__dirname, "prepare-desktop-free-release.mjs")], desktopRoot);
 // Resolve the pinned v1 engine's plugin dependencies at build time. Fresh

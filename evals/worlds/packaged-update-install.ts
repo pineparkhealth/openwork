@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
+import { createRequire } from "node:module";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
@@ -150,7 +151,15 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   if (!binary) throw new SkipError("set OPENWORK_EVAL_ELECTRON_BINARY");
   const feedDir = process.env.OPENWORK_EVAL_UPDATE_FEED_DIR?.trim();
   if (!feedDir) throw new SkipError("set OPENWORK_EVAL_UPDATE_FEED_DIR");
-  if (!appBundleOf(binary)) throw new Error(`OPENWORK_EVAL_ELECTRON_BINARY is not inside an .app bundle: ${binary}`);
+  const sourceBundle = appBundleOf(binary);
+  if (!sourceBundle) throw new Error(`OPENWORK_EVAL_ELECTRON_BINARY is not inside an .app bundle: ${binary}`);
+  const requireDesktop = createRequire(new URL("../../apps/desktop/package.json", import.meta.url));
+  const { extractFile } = requireDesktop("@electron/asar");
+  const { buildEpoch } = JSON.parse(extractFile(join(sourceBundle, "Contents/Resources/app.asar"), "openwork-build-info.json").toString("utf8"));
+  if (typeof buildEpoch !== "string" || !Number.isFinite(Date.parse(buildEpoch)) || new Date(buildEpoch).toISOString() !== buildEpoch) {
+    throw new Error("The installed build must contain a valid packaged build timestamp");
+  }
+  const buildTime = Date.parse(buildEpoch);
 
   const updateVersion = await feedVersion(feedDir);
   const feedRequests: ServedRequest[] = [];
@@ -164,7 +173,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   const owned: string[] = [];
   const launches: UpdateLaunch[] = [];
   const host = localHost();
-  const activatedAt = "2026-11-30T00:00:00.000Z";
+  const activatedAt = new Date(buildTime - 1).toISOString();
   const installRoot = seed.tmpPath("packaged-update-install-bundle");
   owned.push(installRoot);
   const installedBinary = await pristineCopy(binary, installRoot);
@@ -196,7 +205,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
       profile: "fresh",
       profileDir,
       prepareSharedResources: false,
-      ...(seedBootstrap ? { bootstrap: freshActivation ? { ...bootstrap, enterpriseActivation: { activatedAt: new Date().toISOString(), denBaseUrl: bootstrap.baseUrl } } : bootstrap } : {}),
+      ...(seedBootstrap ? { bootstrap: freshActivation ? { ...bootstrap, enterpriseActivation: { activatedAt: new Date(buildTime + 1).toISOString(), denBaseUrl: bootstrap.baseUrl } } : bootstrap } : {}),
       env: {
         OPENWORK_DEV_MODE: "0",
         OPENWORK_ELECTRON_START_URL: "",
@@ -251,6 +260,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   return {
     updateVersion,
     activatedAt,
+    buildEpoch,
     denUrl: bootstrap.baseUrl,
     feedUrl: feed.url,
     installedBundle,

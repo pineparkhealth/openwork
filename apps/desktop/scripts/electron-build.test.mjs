@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -83,5 +83,7 @@ copyFileSync(compiled, staged);
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.ok(existsSync(join(root, "apps/desktop/.electron-runtime/node_modules/@openwork/computers/dist/index.js")));
+    const { buildEpoch } = JSON.parse(readFileSync(join(root, "apps/desktop/.electron-runtime/openwork-build-info.json"), "utf8"));
+    assert.equal(new Date(buildEpoch).toISOString(), buildEpoch);
   });
 }
