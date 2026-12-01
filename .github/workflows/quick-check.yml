@@ -292,7 +292,7 @@ jobs:
         run: |
           pnpm --dir apps/desktop test:updater
           pnpm --dir apps/server exec tsx --conditions=development --test test/desktop-update-mode-cache.test.ts
-          pnpm --dir apps/app exec bun test --isolate tests/electron-updater-managed.test.tsx
+          pnpm --dir apps/app exec bun test --isolate tests/electron-updater-managed.test.tsx tests/electron-updater-check-now.test.ts tests/electron-updater-install-policy.test.ts
       # These need the workspace's own packages, so they run here and not with the static checks.
       - name: Check private value rules, the card and the audit record
         run: >-
