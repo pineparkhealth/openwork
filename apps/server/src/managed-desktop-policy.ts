@@ -1,3 +1,4 @@
+import { createDesktopUpdateModeCache, desktopUpdateSessionScope } from "./desktop-update-mode-cache.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { DESKTOP_POLICY_ENFORCEMENT_ENABLED, desktopConfigSchema, isLocalModelProviderId, localModelsAllowed, type DesktopConfig } from "@openwork/types/den/desktop-policies-runtime";
@@ -102,6 +103,19 @@ class ManagedDesktopPolicy {
   readonly computersDen = createComputersDen(() => this.session, { runnerCredential: () => getRunnerCredential(this.config) });
   hasDenSession() { return this.session !== null; }
   private generation = 0;
+  private readonly desktopUpdateModeCache: ReturnType<typeof createDesktopUpdateModeCache>;
+  private desktopUpdateRefreshAt = 0;
+  async desktopUpdateMode() {
+    const session = this.session;
+    const generation = this.generation;
+    const mode = await this.desktopUpdateModeCache.read(session ? desktopUpdateSessionScope(session) : null);
+    this.identityChanged(generation);
+    if (session && performance.now() >= this.desktopUpdateRefreshAt) {
+      this.desktopUpdateRefreshAt = performance.now() + 60_000;
+      void this.readSandboxDesktopConfig(session, generation).catch(() => undefined);
+    }
+    return { mode };
+  }
   private readonly lookupPersonalAgentsFeature = createPersonalAgentsFeatureLookup(externalFetch);
   private installed: { generation: number; policy: DesktopConfig | null } | undefined;
   private appliedManagedOpencodeConfig: string | null = null;
@@ -111,7 +125,9 @@ class ManagedDesktopPolicy {
   onChange: (() => void) | undefined;
   onV2OnlyChange: ((enabled: boolean) => void) | undefined;
   onIdentityDelivered: (() => void) | undefined;
-  constructor(private readonly config: ServerConfig, private readonly sandboxFreshnessMs: number) {}
+  constructor(private readonly config: ServerConfig, private readonly sandboxFreshnessMs: number) {
+    this.desktopUpdateModeCache = createDesktopUpdateModeCache(config);
+  }
   authenticatesEvaluation(request: Request): boolean {
     const supplied = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!supplied) return false;
@@ -126,7 +142,10 @@ class ManagedDesktopPolicy {
       this.generation++;
       const generation = this.generation;
       this.session = session;
+      this.desktopUpdateRefreshAt = 0;
       this.resetSandboxAuthority();
+      await this.desktopUpdateModeCache.read(desktopUpdateSessionScope(session)).catch(() => undefined);
+      this.identityChanged(generation);
       this.installed = undefined;
       this.onV2OnlyChange?.(false);
       const required = await readSandboxRequirement(this.config, session.baseUrl, session.orgId);
@@ -410,6 +429,13 @@ class ManagedDesktopPolicy {
     const promise = (async () => {
       const policy = desktopConfigSchema.parse(await this.readDenJson(session, "/v1/me/desktop-config", generation, false, () => { sentAt = performance.now(); }));
       this.identityChanged(generation);
+      const scope = policy.browserUploadPermissions;
+      if (scope?.enabled && scope.organizationId === session.orgId && policy.desktopUpdateMode
+          && new URL(session.baseUrl).origin === await this.signedOutDenOrigin()) {
+        this.identityChanged(generation);
+        await this.desktopUpdateModeCache.write(desktopUpdateSessionScope(session), policy.desktopUpdateMode).catch(() => undefined);
+        this.identityChanged(generation);
+      }
       const rules = agentPermissionRulesOf(policy);
       const requirement = resolveSandboxRequirement(rules);
       const restrictive = rules.some(rule => ["shell", "edit", "external_directory"].includes(rule.action) && rule.effect !== "allow");

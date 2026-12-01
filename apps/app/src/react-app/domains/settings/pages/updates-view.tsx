@@ -62,7 +62,7 @@ export type UpdatesViewProps = {
   busy: boolean;
   webDeployment: boolean;
   appVersion: string | null;
-  updateEnv: { supported?: boolean; managed?: boolean; reason?: string | null } | null;
+  updateEnv: { supported?: boolean; managed?: boolean; pending?: boolean; policySource?: "device" | "den" | null; reason?: string | null } | null;
   updateAutoCheck: boolean;
   toggleUpdateAutoCheck: () => void;
   updateAutoDownload: boolean;
@@ -140,7 +140,8 @@ export function UpdatesView(props: UpdatesViewProps) {
       ? t("settings.update_restart_active_tasks")
       : null;
 
-  if (updatesManaged) {
+  const policyPending = !props.webDeployment && props.updateEnv?.pending === true;
+  if (updatesManaged || policyPending) {
     return (
       <LayoutStack>
         <LayoutSectionItem>
@@ -150,10 +151,16 @@ export function UpdatesView(props: UpdatesViewProps) {
               {props.appVersion ? `v${props.appVersion}` : "—"}
             </dd>
           </dl>
-          <Alert data-testid="updates-managed">
-            <Lock aria-hidden="true" />
+          <Alert data-testid={policyPending ? "updates-policy-pending" : "updates-managed"}>
+            {updatesManaged ? <Lock aria-hidden="true" /> : null}
             <AlertDescription>
-              {props.updateEnv?.reason ?? t("settings.updates_managed_by_it")}
+              {policyPending ? t("settings.updates_policy_pending") : (
+                <>
+                  {t("settings.updates_managed_by_it")}
+                  {props.updateEnv?.policySource === "device" ? ` (${t("settings.updates_via_device_policy")})` : null}
+                  {props.updateEnv?.policySource === "den" ? ` (${t("settings.updates_via_org_admin")})` : null}
+                </>
+              )}
             </AlertDescription>
           </Alert>
         </LayoutSectionItem>

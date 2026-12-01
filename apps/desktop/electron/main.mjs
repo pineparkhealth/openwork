@@ -29,6 +29,7 @@ import { pickRemoteDebugPort, remoteDebugMenuItems, remoteDebugRelaunchArgs, res
 import { registerSessionPins } from "./session-pins.mjs";
 import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
 import { MANAGED_UPDATES_MESSAGE, readManagedUpdatePolicy } from "./managed-updates.mjs";
+import { createUpdatePolicyReader, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
 import { createPrivateTextFilter } from "./private-text-filter.mjs";
@@ -1832,12 +1833,11 @@ const quitSequencer = createQuitSequencer({
     showShutdownScreen();
     desktopAutomationRunner.stop();
     await Promise.all([
-      disposeRuntimeBeforeQuit(),
-      uiControlServer.stop(),
-      computerControl.reset(true),
       prepareUpdaterForQuit().catch((error) => {
         console.warn("[updater] prepareForQuit failed", error);
-      }),
+      }).then(() => disposeRuntimeBeforeQuit()),
+      uiControlServer.stop(),
+      computerControl.reset(true),
     ]);
   },
   quit: () => {
@@ -2682,15 +2682,11 @@ const desktopCommandHandlers = {
   },
   "updaterEnvironment": async (event, ...args) => {
       const executablePath = app.isPackaged ? app.getPath("exe") : process.execPath;
-      const managedPolicy = await readManagedUpdatePolicy({
-        platform: process.platform,
-        domain: DESKTOP_DISTRIBUTION.appIdentifier,
-        env: process.env,
-      });
+      const policy = await readDesktopUpdatePolicy();
       return {
-        supported: !managedPolicy.managed,
-        managed: managedPolicy.managed,
-        reason: managedPolicy.managed ? MANAGED_UPDATES_MESSAGE : null,
+        ...policy,
+        supported: !policy.managed && !policy.pending,
+        reason: policy.managed ? MANAGED_UPDATES_MESSAGE : policy.pending ? UPDATE_POLICY_PENDING_MESSAGE : null,
         executablePath,
         appBundlePath:
           process.platform === "darwin"
@@ -3430,7 +3426,23 @@ if (isDevMode && !app.isPackaged) {
   });
 }
 registerMigrationIpc({ app, ipcMain });
+const readDesktopUpdatePolicy = createUpdatePolicyReader({
+  distribution: DESKTOP_DISTRIBUTION.flavor,
+  readDevice: () => readManagedUpdatePolicy({ domain: DESKTOP_DISTRIBUTION.appIdentifier }),
+  readDen: async () => {
+    const server = await runtimeManager.openworkServerInfo();
+    if (!server.baseUrl || !(server.clientToken ?? server.ownerToken)) return null;
+    // Read the local server's cached answer. The server shares its authenticated
+    // desktop-config fetch with the existing Den policy reader.
+    const response = await fetch(`${server.baseUrl}/managed-policy/desktop-update-mode`, {
+      headers: { Authorization: `Bearer ${server.clientToken ?? server.ownerToken}` },
+      signal: AbortSignal.timeout(1_000),
+    });
+    return response.ok ? (await response.json()).mode : null;
+  },
+});
 const { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit } = registerUpdaterIpc({
+  readUpdatePolicy: readDesktopUpdatePolicy,
   app,
   ipcMain,
   getMainWindow: () => mainWindow,

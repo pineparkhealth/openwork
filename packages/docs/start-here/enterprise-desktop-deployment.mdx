@@ -58,9 +58,15 @@ Deployment details worth knowing:
 - Clearing cloud configuration in the app removes bootstrap files entirely, so a fresh MDM-dropped config wins on the next launch.
 - `OPENWORK_DESKTOP_BOOTSTRAP_PATH` points a machine at an isolated bootstrap file for testing; legacy global configuration never crosses that boundary.
 
-## Managing desktop updates with MDM or OS policy
+## Managing desktop updates
 
-When IT distributes OpenWork updates through MDM, Group Policy, or system packages, set an administrator-controlled OS policy so OpenWork does not run in-app updates or trigger elevation prompts (macOS helper prompts or Windows UAC prompts) for standard users.
+When IT distributes OpenWork updates, an organization admin can enable **IT-managed updates** in **Den → Settings → Desktop app**, next to **Allowed versions**. The default is in-app updates. This switch turns the in-app updater off; it does not select which versions IT distributes.
+
+If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. A different sign-in must get its own answer. Before the first answer, an Enterprise build does not check for, download, stage, or install updates. Public and Cloud builds continue to allow in-app updates when no answer is available.
+
+### Optional: override Den with device policy
+
+Use an OS policy for devices that need a different setting or must be managed before their first Den connection. An explicit `managed` or `in_app` value takes precedence over Den, in both directions.
 
 Every platform uses the same key (`OpenWorkUpdateMode`) and string value (`managed`), stored in each operating system's standard administrator-only policy location. Unlike `desktop-bootstrap.json` (which lives in a user-writable profile directory for server discovery), this setting is never read from user-writable files or preferences so standard users cannot override or delete it.
 
@@ -148,8 +154,8 @@ sudo chmod 0644 /etc/openwork/policies.json
 
 - **Takes effect immediately and offline.** The policy is read locally before sign-in and while offline. Neither Den organization settings nor in-app user settings can re-enable self-updates while `OpenWorkUpdateMode` is set to `managed`.
 - **No elevation prompts or background installers.** OpenWork skips automatic and manual update checks, downloads, Squirrel/ShipIt staging on macOS, NSIS self-updates and UAC prompts on Windows, AppImage and package self-updates on Linux, install-on-quit, and recovery installer launches. Any pending update downloaded before the policy took effect is disarmed and cleared instead of installed.
-- **Clear UI state.** **Settings > Updates** displays the current version and **Updates are managed by your IT team** instead of update, download, channel, or restart controls.
-- **Returning to self-updates.** Remove the policy (or set `OpenWorkUpdateMode` to `self` in the higher-precedence machine policy) to restore standard in-app updates.
+- **Clear UI state.** **Settings > Updates** displays **Updates are managed by your IT team** and identifies the source instead of showing update controls. Before the first Den answer on Enterprise, it shows a waiting message instead.
+- **Returning to in-app updates.** Turn off **IT-managed updates** in Den. If a device policy is set, remove it to follow Den or set it to `in_app` to override Den. This cannot recall an installer already launched by the OS.
 
 ### Delivering updates through MDM or software distribution
 

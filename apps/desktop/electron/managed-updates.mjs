@@ -27,7 +27,7 @@ const SAFE_USERNAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 const LINUX_POLICY_MAX_BYTES = 64 * 1024;
 const GROUP_OR_OTHER_WRITE_MASK = 0o022;
 
-/** @typedef {{ managed: boolean, mode: "managed" | "self", source: string | null }} ManagedUpdatePolicy */
+/** @typedef {{ managed: boolean, mode: "managed" | "in_app" | "self", source: string | null }} ManagedUpdatePolicy */
 /** @typedef {(file: string, args: string[], options: { timeout: number, windowsHide?: boolean }) => Promise<{ stdout: string }>} CommandExec */
 /** @typedef {{ isFile: () => boolean, isDirectory: () => boolean, uid: number, mode: number, size: number }} FileStatLike */
 
@@ -127,6 +127,7 @@ export async function readMacosManagedUpdatePolicy({
     if (rawValue.toLowerCase() === MANAGED_UPDATE_MODE_MANAGED) {
       return { managed: true, mode: "managed", source: plistPath };
     }
+    if (rawValue.toLowerCase() === "in_app") return { managed: false, mode: "in_app", source: plistPath };
     return { managed: false, mode: "self", source: plistPath };
   }
 
@@ -202,6 +203,7 @@ export async function readWindowsManagedUpdatePolicy({
     if (parsed.value && parsed.value.toLowerCase() === MANAGED_UPDATE_MODE_MANAGED) {
       return { managed: true, mode: "managed", source: registryPath };
     }
+    if (parsed.value?.toLowerCase() === "in_app") return { managed: false, mode: "in_app", source: registryPath };
     return { managed: false, mode: "self", source: registryPath };
   }
 
@@ -303,6 +305,7 @@ export async function readLinuxManagedUpdatePolicy({
   if (normalized === MANAGED_UPDATE_MODE_MANAGED) {
     return { managed: true, mode: "managed", source: policyPath };
   }
+  if (normalized === "in_app") return { managed: false, mode: "in_app", source: policyPath };
   return { managed: false, mode: "self", source: policyPath };
 }
 

@@ -177,16 +177,22 @@ declare global {
           feedUrl: string;
           currentVersion: string;
           managed?: boolean;
+          pending?: boolean;
+          policySource?: "device" | "den" | null;
         }>;
         setChannel?: (channel: "stable" | "alpha") => Promise<{
           channel: "stable" | "alpha";
           feedUrl: string;
           currentVersion: string;
           managed?: boolean;
+          pending?: boolean;
+          policySource?: "device" | "den" | null;
         }>;
         check?: (channel?: "stable" | "alpha", targetVersion?: string, options?: { preserveStaged?: boolean }) => Promise<{
           available: boolean;
           managed?: boolean;
+          pending?: boolean;
+          policySource?: "device" | "den" | null;
           currentVersion?: string;
           totalBytes?: number | null;
           stagedVersion?: string | null;

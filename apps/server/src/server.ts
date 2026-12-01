@@ -3493,6 +3493,11 @@ function createRoutes(
     return jsonResponse({ allowed: true });
   });
 
+  addRoute(routes, "GET", "/managed-policy/desktop-update-mode", "client", async () => {
+    const response = jsonResponse(await managedDesktopPolicy(config).desktopUpdateMode());
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  });
   addRoute(routes, "GET", "/managed-policy", "client", async () =>
     jsonResponse({ policy: await managedDesktopPolicy(config).current() }));
   addRoute(routes, "GET", "/cloud-computer/status", "client", async (ctx) => {
