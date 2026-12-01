@@ -41,7 +41,7 @@ export function createDesktopUpdateModeCache(config: ServerConfig) {
     write: (entry: Omit<Entry, "verified" | "mode"> & { mode?: Entry["mode"] }) => queue(async () => {
       const previous = await readEntry();
       const known = previous?.origin === entry.origin && previous.organizationId === entry.organizationId ? previous : null;
-      if (entry.mode === undefined && known) return;
+      if (entry.mode === undefined && known?.mode === "managed") return;
       const next = { ...entry, mode: entry.mode ?? "in_app", verified: true };
       if (JSON.stringify(previous) !== JSON.stringify(next)) await save(next);
     }),

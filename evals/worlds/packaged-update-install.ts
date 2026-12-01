@@ -174,10 +174,10 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   owned.push(profileRoot);
   const profileDir = join(profileRoot, "profile");
   const bootstrap: NonNullable<ElectronSurfaceOptions["bootstrap"]> = {
-    baseUrl: den.url,
-    apiBaseUrl: den.url,
+    baseUrl: den.url.replace("127.0.0.1", "localhost"),
+    apiBaseUrl: `${den.url}/api/den`,
     requireSignin: true,
-    enterpriseActivation: { activatedAt, denBaseUrl: den.url },
+    enterpriseActivation: { activatedAt, denBaseUrl: den.url.replace("127.0.0.1", "localhost") },
   };
 
   const runtimeDb = join(profileRoot, "runtime.sqlite");
@@ -196,7 +196,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
       profile: "fresh",
       profileDir,
       prepareSharedResources: false,
-      ...(seedBootstrap ? { bootstrap: freshActivation ? { ...bootstrap, enterpriseActivation: { activatedAt: new Date().toISOString(), denBaseUrl: den.url } } : bootstrap } : {}),
+      ...(seedBootstrap ? { bootstrap: freshActivation ? { ...bootstrap, enterpriseActivation: { activatedAt: new Date().toISOString(), denBaseUrl: bootstrap.baseUrl } } : bootstrap } : {}),
       env: {
         OPENWORK_DEV_MODE: "0",
         OPENWORK_ELECTRON_START_URL: "",
@@ -251,7 +251,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   return {
     updateVersion,
     activatedAt,
-    denUrl: den.url,
+    denUrl: bootstrap.baseUrl,
     feedUrl: feed.url,
     installedBundle,
     feedRequests: () => [...feedRequests],

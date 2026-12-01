@@ -29,7 +29,7 @@ import { pickRemoteDebugPort, remoteDebugMenuItems, remoteDebugRelaunchArgs, res
 import { registerSessionPins } from "./session-pins.mjs";
 import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, resolveOpenworkServerConfigPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
 import { MANAGED_UPDATES_MESSAGE, readManagedUpdatePolicy } from "./managed-updates.mjs";
-import { createUpdatePolicyReader, readCachedDesktopUpdateMode, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
+import { createUpdatePolicyReader, readDesktopUpdateMode, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
 import { createUpdateGraceStore, UPDATE_GRACE_FILENAME } from "./update-grace.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
@@ -1658,7 +1658,7 @@ const runtimeManager = createRuntimeManager({
   listLocalWorkspacePaths: () => workspaceStore.listLocalWorkspacePaths(),
   engineSystemProxyEnv,
   onDesktopUpdateModeAnswered: () => updateGrace.consume(),
-  trustedDenOrigin: async () => sandboxFeatureDenOrigin((await workspaceStore.getDesktopBootstrapConfig()).apiBaseUrl),
+  trustedDenOrigin: async () => updatePolicyDenOrigin(await workspaceStore.getDesktopBootstrapConfig()),
   // This callback stays in Electron's main process. Engine tools and shell
   // commands cannot approve a Drive write by replaying a token or HTTP reply.
   driveFileApproval: async ({ provider, action, path: filePath, name, fileId, webViewLink, mode }) => {
@@ -3427,27 +3427,25 @@ if (isDevMode && !app.isPackaged) {
   });
 }
 registerMigrationIpc({ app, ipcMain });
+function updatePolicyDenOrigin(bootstrap) {
+  if (bootstrap.apiBaseUrl) return sandboxFeatureDenOrigin(bootstrap.apiBaseUrl);
+  const webOrigin = sandboxFeatureDenOrigin(bootstrap.baseUrl);
+  return webOrigin === "https://app.openworklabs.com" ? "https://api.openworklabs.com" : webOrigin;
+}
 const updateGrace = createUpdateGraceStore(path.join(app.getPath("userData"), UPDATE_GRACE_FILENAME));
 const readDesktopUpdatePolicy = createUpdatePolicyReader({
   distribution: DESKTOP_DISTRIBUTION.flavor,
   allowsGrace: () => {
     const bootstrap = workspaceStore.readDesktopBootstrapConfigSync();
-    return updateGrace.allows(bootstrap.enterpriseActivation, sandboxFeatureDenOrigin(bootstrap.apiBaseUrl));
+    return updateGrace.allows(bootstrap.enterpriseActivation, sandboxFeatureDenOrigin(bootstrap.baseUrl), updatePolicyDenOrigin(bootstrap));
   },
   readDevice: () => readManagedUpdatePolicy({ domain: DESKTOP_DISTRIBUTION.appIdentifier }),
-  readDen: async (refresh = false) => {
-    const server = await runtimeManager.openworkServerInfo();
-    if (server.baseUrl && (server.clientToken ?? server.ownerToken)) {
-      const response = await fetch(`${server.baseUrl}/managed-policy/desktop-update-mode${refresh ? "?refresh=1" : ""}`, {
-        headers: { Authorization: `Bearer ${server.clientToken ?? server.ownerToken}` },
-        signal: AbortSignal.timeout(refresh ? 2_000 : 750),
-      }).catch(() => null);
-      if (response?.ok) return (await response.json()).mode;
-    }
-    return readCachedDesktopUpdateMode(process.env.OPENWORK_RUNTIME_DB?.trim()
-      || path.join(path.dirname(resolveOpenworkServerConfigPath()), "runtime.sqlite"),
-      sandboxFeatureDenOrigin(workspaceStore.readDesktopBootstrapConfigSync().apiBaseUrl) ?? "https://api.openworklabs.com");
-  },
+  readDen: async (refresh = false) => readDesktopUpdateMode({
+    server: await runtimeManager.openworkServerInfo(),
+    runtimeDb: process.env.OPENWORK_RUNTIME_DB?.trim() || path.join(path.dirname(resolveOpenworkServerConfigPath()), "runtime.sqlite"),
+    origin: updatePolicyDenOrigin(workspaceStore.readDesktopBootstrapConfigSync()),
+    refresh,
+  }),
 });
 const { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit } = registerUpdaterIpc({
   readUpdatePolicy: readDesktopUpdatePolicy,
@@ -3523,7 +3521,7 @@ or use: pnpm dev:worktree`);
     });
     const bootstrapConfig = await workspaceStore.getDesktopBootstrapConfig();
     if (app.isPackaged && DESKTOP_DISTRIBUTION.flavor === "enterprise") {
-      await updateGrace.initialize(bootstrapConfig.enterpriseActivation, sandboxFeatureDenOrigin(bootstrapConfig.apiBaseUrl));
+      await updateGrace.initialize(bootstrapConfig.enterpriseActivation, sandboxFeatureDenOrigin(bootstrapConfig.baseUrl), updatePolicyDenOrigin(bootstrapConfig));
     }
     currentDisplayAppName = applyBrandAppName(
       BLANK_SLATE_LAUNCH.enabled || DESKTOP_DISTRIBUTION.flavor === "enterprise"

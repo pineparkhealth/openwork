@@ -1434,7 +1434,7 @@ export function sandboxFeatureDenOrigin(raw) {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
   try {
     const url = new URL(raw);
-    if (url.username || url.password || url.search || url.hash || url.pathname !== "/") return undefined;
+    if (url.username || url.password || url.search || url.hash || !["/", "/api/den", "/api/den/"].includes(url.pathname)) return undefined;
     const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return undefined;
     return url.origin;

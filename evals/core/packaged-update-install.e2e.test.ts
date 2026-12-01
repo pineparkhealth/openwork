@@ -59,6 +59,7 @@ test("an activated enterprise install downloads a newer build, installs it on qu
     const build = await probe.eventually(() => launch.buildInfo(), { within: 30_000, label: "running build version", until: (value) => value !== null });
     expect(build?.version).toBe(onDisk);
     await settledSignIn(launch, probe, `${onDisk} first launch`);
+    await user.on(launch.app).notSee({ text: "Updates will be available after your organization is connected" });
     return { launch, version: onDisk };
   });
 

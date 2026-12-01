@@ -22,6 +22,26 @@ export function createUpdatePolicyReader({ readDevice, readDen, distribution, al
   };
 }
 
+export async function readDesktopUpdateMode({ server, runtimeDb, origin, refresh = false }) {
+  const token = server.clientToken ?? server.ownerToken;
+  if (server.baseUrl && token) {
+    const query = refresh ? "?refresh=1" : "";
+    try {
+      const response = await fetch(`${server.baseUrl}/managed-policy/desktop-update-mode${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(refresh ? 2_000 : 750),
+      });
+      if (response.ok) {
+        const mode = (await response.json())?.mode;
+        if (mode === null || mode === "managed" || mode === "in_app") return mode;
+      }
+    } catch {
+      return readCachedDesktopUpdateMode(runtimeDb, origin);
+    }
+  }
+  return readCachedDesktopUpdateMode(runtimeDb, origin);
+}
+
 export async function readCachedDesktopUpdateMode(runtimeDb, origin) {
   try {
     const entry = JSON.parse(await readFile(`${runtimeDb}.desktop-update-mode.json`, "utf8"));
