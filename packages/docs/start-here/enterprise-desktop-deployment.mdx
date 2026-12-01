@@ -62,7 +62,7 @@ Deployment details worth knowing:
 
 When IT distributes OpenWork updates, an organization admin can enable **IT-managed updates** in **Den → Settings → Desktop app**, next to **Allowed versions**. The default is in-app updates. This switch turns the in-app updater off; it does not select which versions IT distributes.
 
-If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. A cached `managed` answer remains in effect if Den is unreachable or an older Den omits the setting. Omission counts as `in_app` only if there is no prior answer for that scope. To lift a known restriction, return an explicit `in_app` answer or set a device override.
+If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. A new or rotated session must verify a cached `in_app` answer with Den before using it. A cached `managed` answer remains enforced for the same Den origin and organization, even if Den is unreachable or an older Den omits the setting. Omission counts as `in_app` only if there is no prior answer for that scope. To lift a known restriction, return an explicit `in_app` answer or set a device override.
 
 - **New Enterprise installs** wait for their first Den answer before checking for, downloading, staging, or installing updates. Settings shows **Updates will be available after your organization is connected**.
 - **Pre-existing activated Enterprise installs** keep in-app updates until the first Den answer if they activated before this version was built and their activation matches the configured Den. A missing or invalid packaged build timestamp means no grace. Pre-release and internal builds may grant grace to testers who activated an earlier pre-release. OpenWork records the decision on first launch and preserves it through its data reset. Reinstalling, signing out, or resetting does not restart grace. Without verifiable prior activation, Enterprise waits for Den.
@@ -113,7 +113,9 @@ plutil -extract OpenWorkUpdateMode raw -o - "/Library/Managed Preferences/com.di
 
 ### Windows (Group Policy and Microsoft Intune)
 
-Create a `REG_SZ` string value named `OpenWorkUpdateMode` with data `managed` under `HKLM\SOFTWARE\Policies\OpenWork` (or `HKCU\SOFTWARE\Policies\OpenWork` for user-scoped GPO; `HKLM` takes precedence). Both `Policies` hives are protected from standard-user writes.
+The current Windows NSIS package installs per user under `%LOCALAPPDATA%`. It does not provide a per-machine installer under Program Files. For Intune Win32 deployment, run the installer in the user context and detect the installation in that user's profile.
+
+Configure update policy separately. Use Group Policy or a 64-bit Intune script or Remediation running as SYSTEM to set the `REG_SZ` value `OpenWorkUpdateMode` to `managed` under `HKLM\SOFTWARE\Policies\OpenWork`. There is no built-in Intune Policy CSP OMA-URI for this custom registry value. Prefer `HKLM` for enforcement: it takes precedence over `HKCU\SOFTWARE\Policies\OpenWork`, which is user-scoped and should not be relied on as tamper-resistant.
 
 Example `.reg` file (for Group Policy Preferences or imaging):
 
@@ -124,7 +126,7 @@ Windows Registry Editor Version 5.00
 "OpenWorkUpdateMode"="managed"
 ```
 
-Example PowerShell snippet (for Intune Platform Scripts, Remediations, or Win32 app provisioning):
+Example PowerShell snippet (run as SYSTEM in 64-bit PowerShell for Intune):
 
 ```powershell
 New-Item -Path "HKLM:\SOFTWARE\Policies\OpenWork" -Force | Out-Null
@@ -156,12 +158,12 @@ sudo chown root:root /etc/openwork/policies.json
 sudo chmod 0644 /etc/openwork/policies.json
 ```
 
-Den answers are accepted only from the configured trusted or activated Den origin (otherwise OpenWork’s default Den origin). Point self-hosted builds at the correct origin in desktop configuration. The local answer is stored in the user profile and is not a tamper-resistant policy; use device policy for that. Settings may take up to the next 30-second poll to reflect a locally observed policy change.
+Den answers are accepted only from the configured trusted or activated Den origin (otherwise OpenWork’s default Den origin). Point self-hosted builds at the correct origin in desktop configuration. The local answer is stored in the user profile and is not a tamper-resistant policy; use device policy for that. After the desktop observes a change locally, the Settings UI may take until its next 30-second poll to show it. Background Den refreshes run on a separate 60-second interval. A desktop cannot enforce a Den change it has not yet received, so deploy OS device policy before rollout when enforcement must apply immediately.
 
 ### Runtime behavior when managed
 
 - **Works before sign-in and offline.** The policy is read locally before sign-in and while offline. Neither Den organization settings nor in-app user settings can re-enable self-updates while `OpenWorkUpdateMode` is set to `managed`.
-- **No elevation prompts or background installers.** OpenWork skips automatic and manual update checks, downloads, Squirrel/ShipIt staging on macOS, NSIS self-updates and UAC prompts on Windows, AppImage and package self-updates on Linux, install-on-quit, and recovery installer launches. OpenWork disarms its pending install and attempts to clean stale staging files; it cannot guarantee recall of an update already handed to the operating system.
+- **No in-app update checks or installers.** OpenWork skips automatic and manual update checks, downloads, Squirrel/ShipIt staging on macOS, NSIS self-updates on Windows, AppImage and package self-updates on Linux, install-on-quit, and recovery installer launches. OpenWork disarms its pending install and attempts to clean stale staging files; it cannot guarantee recall of an update already handed to the operating system.
 - **Clear UI state.** **Settings > Updates** displays **Updates are managed by your IT team** and identifies the source instead of showing update controls. Before the first Den answer on Enterprise, it shows a waiting message instead.
 - **Returning to in-app updates.** Turn off **IT-managed updates** in Den. If a device policy is set, remove it to follow Den or set it to `in_app` to override Den. This cannot recall an installer already launched by the OS.
 

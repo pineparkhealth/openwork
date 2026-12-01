@@ -59,11 +59,11 @@ export function macosManagedPreferencePaths({
   machinePreferencesDir = "/Library/Preferences",
 } = {}) {
   const filename = `${domain}.plist`;
-  const paths = [path.join(managedPreferencesDir, filename)];
+  const paths = [path.posix.join(managedPreferencesDir, filename)];
   if (typeof username === "string" && SAFE_USERNAME_PATTERN.test(username) && username !== "." && username !== "..") {
-    paths.push(path.join(managedPreferencesDir, username, filename));
+    paths.push(path.posix.join(managedPreferencesDir, username, filename));
   }
-  paths.push(path.join(machinePreferencesDir, filename));
+  paths.push(path.posix.join(machinePreferencesDir, filename));
   return paths;
 }
 

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -15,6 +16,7 @@ import {
   staleUpdaterStatePaths,
   targetedStableUpdaterFeed,
 } from "./updater.mjs";
+import { resolveUpdatePolicy } from "./update-policy.mjs";
 import {
   cacheVerifiedRecoveryArtifact,
   compatibleRecoveryReleases,
@@ -153,6 +155,85 @@ async function registerFakeUpdaterIpc(
     shipItCacheDir: path.join(resolvedEnv.HOME ?? path.join(tempDir, "home"), "Library", "Caches", "test.openwork.ShipIt"),
     ...harness,
   };
+}
+
+it("electron-updater 6.8.3 registers its native quit handler only when armed and only once", () => {
+  const require = createRequire(import.meta.url);
+  assert.equal(require("electron-updater/package.json").version, "6.8.3");
+  const { BaseUpdater } = require("electron-updater/out/BaseUpdater.js");
+  const quitHandlers = [];
+  const updater = new BaseUpdater(null, { version: "1.2.3", onQuit: handler => quitHandlers.push(handler) });
+  updater.autoInstallOnAppQuit = false;
+  updater.addQuitHandler();
+  assert.equal(quitHandlers.length, 0);
+  updater.autoInstallOnAppQuit = true;
+  updater.addQuitHandler();
+  updater.addQuitHandler();
+  assert.equal(quitHandlers.length, 1);
+});
+
+for (const platform of ["win32", "linux"]) {
+  async function nativeQuitFixture(t) {
+    const profile = await mkdtemp(path.join(os.tmpdir(), "openwork-native-quit-"));
+    t.after(() => rm(profile, { recursive: true, force: true }));
+    const handlers = new Map();
+    const updater = Object.assign(new EventEmitter(), {
+      autoInstallOnAppQuit: false,
+      quitHook: false,
+      versionOnFeed: "1.2.4",
+      setFeedURL() {},
+      async checkForUpdates() { return { updateInfo: { version: this.versionOnFeed } }; },
+      addQuitHandler() { if (this.autoInstallOnAppQuit) this.quitHook = true; },
+      async downloadUpdate() {
+        assert.equal(this.autoInstallOnAppQuit, false, "download stays disarmed until policy is checked");
+        this.emit("update-downloaded");
+        this.addQuitHandler();
+        assert.equal(this.quitHook, false, "download could not register a quit hook while disarmed");
+      },
+    });
+    const policy = { remote: "in_app", cached: "in_app", refreshes: 0 };
+    const { registerUpdaterIpc: registerIsolatedUpdaterIpc } = await import(`./updater.mjs?native-quit=${++isolatedUpdaterImportId}`);
+    const controls = registerIsolatedUpdaterIpc({
+      platform,
+      distribution: "enterprise",
+      manifestChannel: "enterprise",
+      app: { isPackaged: true, getVersion: () => "1.2.3", getPath: () => profile },
+      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+      getMainWindow: () => null,
+      loadAutoUpdater: async () => ({ autoUpdater: updater }),
+      writeDefaults: async () => {},
+      readUpdatePolicy: async refresh => {
+        if (refresh) {
+          policy.refreshes++;
+          policy.cached = policy.remote;
+        }
+        return resolveUpdatePolicy(null, policy.cached, "enterprise");
+      },
+    });
+    const check = () => handlers.get("openwork:updater:check")();
+    assert.equal((await check()).available, true);
+    assert.deepEqual(await handlers.get("openwork:updater:download")(), { ok: true });
+    return { check, controls, policy, updater };
+  }
+
+  it(`${platform}: the first allowed download registers the native quit hook`, async t => {
+    const { controls, updater } = await nativeQuitFixture(t);
+    await controls.prepareForQuit();
+    assert.equal(updater.quitHook && updater.autoInstallOnAppQuit, true);
+  });
+
+  it(`${platform}: refreshes Den at quit when a no-update recheck leaves a native download armed`, async t => {
+    const { check, controls, policy, updater } = await nativeQuitFixture(t);
+    assert.equal(updater.autoInstallOnAppQuit, true);
+    updater.versionOnFeed = "1.2.3";
+    assert.equal((await check()).available, false);
+    assert.equal(updater.autoInstallOnAppQuit, true);
+    policy.remote = "managed";
+    assert.equal(policy.refreshes, 0);
+    await controls.prepareForQuit();
+    assert.equal(policy.refreshes, 1);
+    assert.equal(updater.autoInstallOnAppQuit, false);
+  });
 }
 
 describe("staleUpdaterStatePaths", () => {

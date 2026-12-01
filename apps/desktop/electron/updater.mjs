@@ -341,6 +341,12 @@ export function preventPendingUpdaterInstall(updater) {
   if (updater) updater.autoInstallOnAppQuit = false;
 }
 
+function armPendingUpdaterInstall(updater, sessionEnding) {
+  updater.autoInstallOnAppQuit = !sessionEnding;
+  // BaseUpdater skips quit-listener registration when download completes disarmed.
+  if (updater.autoInstallOnAppQuit) updater.addQuitHandler?.();
+}
+
 export function registerUpdaterIpc({
   app,
   ipcMain,
@@ -509,7 +515,7 @@ export function registerUpdaterIpc({
       await updater.downloadUpdate();
       const afterDownload = await blockedUpdate();
       if (afterDownload) return afterDownload;
-      updater.autoInstallOnAppQuit = !sessionEnding;
+      armPendingUpdaterInstall(updater, sessionEnding);
       return null;
     }
 
@@ -995,7 +1001,8 @@ export function registerUpdaterIpc({
   }
 
   async function prepareForQuit() {
-    await blockedUpdate(updateDownloaded);
+    const nativeInstallArmed = stagedUpdate !== null && autoUpdaterInstance?.autoInstallOnAppQuit === true;
+    await blockedUpdate(updateDownloaded || nativeInstallArmed);
   }
 
   return { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit };
