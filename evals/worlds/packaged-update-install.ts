@@ -164,7 +164,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   const owned: string[] = [];
   const launches: UpdateLaunch[] = [];
   const host = localHost();
-  const activatedAt = new Date().toISOString();
+  const activatedAt = "2026-11-30T00:00:00.000Z";
   const installRoot = seed.tmpPath("packaged-update-install-bundle");
   owned.push(installRoot);
   const installedBinary = await pristineCopy(binary, installRoot);
@@ -181,7 +181,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   };
 
   const runtimeDb = join(profileRoot, "runtime.sqlite");
-  async function launch(seedBootstrap: boolean, denMode: "in_app" | "managed" | null = null): Promise<UpdateLaunch> {
+  async function launch(seedBootstrap: boolean, denMode: "in_app" | "managed" | null = null, freshActivation = false): Promise<UpdateLaunch> {
     if (denMode) {
       await mkdir(profileRoot, { recursive: true });
       await writeFile(`${runtimeDb}.desktop-update-mode.json`, JSON.stringify({
@@ -196,7 +196,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
       profile: "fresh",
       profileDir,
       prepareSharedResources: false,
-      ...(seedBootstrap ? { bootstrap } : {}),
+      ...(seedBootstrap ? { bootstrap: freshActivation ? { ...bootstrap, enterpriseActivation: { activatedAt: new Date().toISOString(), denBaseUrl: den.url } } : bootstrap } : {}),
       env: {
         OPENWORK_DEV_MODE: "0",
         OPENWORK_ELECTRON_START_URL: "",

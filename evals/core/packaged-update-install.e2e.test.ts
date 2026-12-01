@@ -14,7 +14,7 @@ import type { UpdateLaunch } from "../worlds/packaged-update-install.ts";
  *
  * packaged-smoke-macos.mjs builds the installed release and the newer one with
  * one signing identity and serves nothing but them, so no published release,
- * network, or live Den policy takes part. The positive case starts with a cached Den in-app answer.
+ * network, or live Den policy takes part. The positive case starts with a pre-rollout activation and no cached Den answer.
  */
 const test = spec.world(packagedUpdateInstallWorld, {
   resources: {
@@ -55,7 +55,7 @@ test("an activated enterprise install downloads a newer build, installs it on qu
   const installed = await step("the installed release is older than the build on its feed", async () => {
     const onDisk = await world.bundleVersion();
     expect(onDisk, "the feed must offer a different version than the one installed").not.toBe(world.updateVersion);
-    const launch = await world.launch(true, "in_app");
+    const launch = await world.launch(true);
     const build = await probe.eventually(() => launch.buildInfo(), { within: 30_000, label: "running build version", until: (value) => value !== null });
     expect(build?.version).toBe(onDisk);
     await settledSignIn(launch, probe, `${onDisk} first launch`);
@@ -130,7 +130,7 @@ for (const scenario of [
 ]) {
   test(`an activated enterprise install with ${scenario.mode ?? "no Den answer"} never checks the update feed`, async ({ world, user, probe, evidence }) => {
     const version = await world.bundleVersion();
-    const launch = await world.launch(true, scenario.mode);
+    const launch = await world.launch(true, scenario.mode, true);
     await settledSignIn(launch, probe, scenario.copy);
     const screen = user.on(launch.app);
     await screen.see({ text: scenario.copy });

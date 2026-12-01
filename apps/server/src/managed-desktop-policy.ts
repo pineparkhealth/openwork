@@ -434,8 +434,10 @@ class ManagedDesktopPolicy {
         const scope = policy.desktopUpdatePolicy ?? policy.browserUploadPermissions;
         if (!scope || scope.organizationId === session.orgId) {
           this.identityChanged(generation);
+          await this.config.onDesktopUpdateModeAnswered?.();
+          this.identityChanged(generation);
           await this.desktopUpdateModeCache.write({ origin, organizationId: session.orgId,
-            memberId: scope?.memberId ?? "legacy", mode: policy.desktopUpdatePolicy?.mode ?? "in_app" }).catch(() => undefined);
+            memberId: scope?.memberId ?? "legacy", mode: policy.desktopUpdatePolicy?.mode }).catch(() => undefined);
         }
       }
       this.identityChanged(generation);

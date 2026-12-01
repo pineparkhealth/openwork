@@ -62,7 +62,13 @@ Deployment details worth knowing:
 
 When IT distributes OpenWork updates, an organization admin can enable **IT-managed updates** in **Den → Settings → Desktop app**, next to **Allowed versions**. The default is in-app updates. This switch turns the in-app updater off; it does not select which versions IT distributes.
 
-If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. The cache is scoped to the trusted Den origin, organization, and membership. An unverified same-organization session can retain a cached managed restriction but cannot use a cached in-app answer until Den confirms it. A successful response from older Den without the field means in-app updates. Before the first answer, an Enterprise build does not check for, download, stage, or install updates. Public and Cloud builds continue to allow in-app updates when no answer is available.
+If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. A cached `managed` answer remains in effect if Den is unreachable or an older Den omits the setting. Omission counts as `in_app` only if there is no prior answer for that scope. To lift a known restriction, return an explicit `in_app` answer or set a device override.
+
+- **New Enterprise installs** wait for their first Den answer before checking for, downloading, staging, or installing updates. Settings shows **Updates will be available after your organization is connected**.
+- **Pre-existing activated Enterprise installs** keep in-app updates until the first Den answer if their activation stamp for the configured Den predates December 1, 2026 UTC. This conservative cutoff ensures newer or ambiguous activation records do not grant grace. OpenWork records the decision on first launch and preserves it through its data reset. Reinstalling, signing out, or resetting does not restart grace. Without verifiable prior activation, Enterprise waits for Den.
+- **Public and Cloud builds** continue to allow in-app updates when no answer is available.
+
+**If update prompts or unscheduled updates are unacceptable, deploy `OpenWorkUpdateMode=managed` via device management before rolling out this version, and deliver updates through MDM.** This works signed out and with older self-hosted Den.
 
 ### Optional: override Den with device policy
 

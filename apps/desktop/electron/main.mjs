@@ -30,6 +30,7 @@ import { registerSessionPins } from "./session-pins.mjs";
 import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, resolveOpenworkServerConfigPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
 import { MANAGED_UPDATES_MESSAGE, readManagedUpdatePolicy } from "./managed-updates.mjs";
 import { createUpdatePolicyReader, readCachedDesktopUpdateMode, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
+import { createUpdateGraceStore, UPDATE_GRACE_FILENAME } from "./update-grace.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
 import { createPrivateTextFilter } from "./private-text-filter.mjs";
@@ -1656,6 +1657,7 @@ const runtimeManager = createRuntimeManager({
   desktopRoot: path.resolve(__dirname, ".."),
   listLocalWorkspacePaths: () => workspaceStore.listLocalWorkspacePaths(),
   engineSystemProxyEnv,
+  onDesktopUpdateModeAnswered: () => updateGrace.consume(),
   trustedDenOrigin: async () => sandboxFeatureDenOrigin((await workspaceStore.getDesktopBootstrapConfig()).apiBaseUrl),
   // This callback stays in Electron's main process. Engine tools and shell
   // commands cannot approve a Drive write by replaying a token or HTTP reply.
@@ -3425,8 +3427,13 @@ if (isDevMode && !app.isPackaged) {
   });
 }
 registerMigrationIpc({ app, ipcMain });
+const updateGrace = createUpdateGraceStore(path.join(app.getPath("userData"), UPDATE_GRACE_FILENAME));
 const readDesktopUpdatePolicy = createUpdatePolicyReader({
   distribution: DESKTOP_DISTRIBUTION.flavor,
+  allowsGrace: () => {
+    const bootstrap = workspaceStore.readDesktopBootstrapConfigSync();
+    return updateGrace.allows(bootstrap.enterpriseActivation, sandboxFeatureDenOrigin(bootstrap.apiBaseUrl));
+  },
   readDevice: () => readManagedUpdatePolicy({ domain: DESKTOP_DISTRIBUTION.appIdentifier }),
   readDen: async (refresh = false) => {
     const server = await runtimeManager.openworkServerInfo();
@@ -3515,6 +3522,9 @@ or use: pnpm dev:worktree`);
       console.warn("[nuke] pending cleanup failed", error);
     });
     const bootstrapConfig = await workspaceStore.getDesktopBootstrapConfig();
+    if (app.isPackaged && DESKTOP_DISTRIBUTION.flavor === "enterprise") {
+      await updateGrace.initialize(bootstrapConfig.enterpriseActivation, sandboxFeatureDenOrigin(bootstrapConfig.apiBaseUrl));
+    }
     currentDisplayAppName = applyBrandAppName(
       BLANK_SLATE_LAUNCH.enabled || DESKTOP_DISTRIBUTION.flavor === "enterprise"
         ? null

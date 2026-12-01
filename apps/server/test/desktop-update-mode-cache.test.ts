@@ -60,8 +60,11 @@ test("authenticated desktop config accepts old Den, applies scoped mode, and ret
     assert.deepEqual(await service.desktopUpdateMode(true), { mode: "managed" });
     await service.setSession({ baseUrl: origin, orgId: "org_a", token: "fixture-rotated" });
     assert.deepEqual(await service.desktopUpdateMode(true), { mode: "managed" });
+    answer = {};
+    assert.deepEqual(await service.desktopUpdateMode(true), { mode: "managed" });
     await service.clearSession();
     assert.deepEqual(await service.desktopUpdateMode(true), { mode: "managed" });
+    answer = { desktopUpdatePolicy: { mode: "managed", organizationId: "org_a", memberId: "member_a" } };
     await service.setSession({ baseUrl: origin, orgId: "org_b", token: "fixture-other-org" });
     assert.deepEqual(await service.desktopUpdateMode(true), { mode: null });
   } finally {

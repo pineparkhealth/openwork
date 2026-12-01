@@ -1449,6 +1449,7 @@ export function createRuntimeManager({
   desktopRoot,
   listLocalWorkspacePaths,
   trustedDenOrigin = noConfiguredDenOrigin,
+  onDesktopUpdateModeAnswered = async () => {},
   engineSystemProxyEnv = undefined,
   localManagedMcpVaultKey,
   driveFileApproval = undefined,
@@ -2013,6 +2014,7 @@ export function createRuntimeManager({
       freshInstallEngine,
       engineAutoUpgrade: resolveDesktopEngineAutoUpgrade(),
       trustedDenOrigin: await trustedDenOrigin(),
+      onDesktopUpdateModeAnswered,
       engineSystemProxyEnv,
     });
     inProcessServer = handle;
