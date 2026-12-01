@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createUpdateGraceStore, UPDATE_GRACE_FILENAME } from "./update-grace.mjs";
 import { createUpdatePolicyReader } from "./update-policy.mjs";
+import { sandboxFeatureDenOrigin } from "./runtime.mjs";
 
 const origin = "https://den.example.test";
 const apiOrigin = "https://api.den.example.test";
@@ -27,6 +28,19 @@ for (const activation of [undefined, fresh, { ...legacy, activatedAt: "invalid" 
     assert.equal(restarted.allows(legacy, origin, apiOrigin), false, "the original denial is not recalculated");
   });
 }
+
+test("pre-build activation qualifies when the separate Den API is mounted at /api/den", async t => {
+  const file = await setup(t);
+  const store = createUpdateGraceStore(file, buildEpoch);
+  const web = sandboxFeatureDenOrigin(origin);
+  const api = sandboxFeatureDenOrigin(`${apiOrigin}/api/den`);
+  assert.equal(web, origin);
+  assert.equal(api, apiOrigin);
+  await store.initialize(legacy, web, api);
+  assert.equal(store.allows(legacy, web, api), true);
+  assert.equal(store.allows(legacy, api, api), false);
+  assert.equal(store.allows(legacy, web, web), false);
+});
 
 test("an unreadable or invalid decision does not grant grace", async t => {
   const file = await setup(t);
