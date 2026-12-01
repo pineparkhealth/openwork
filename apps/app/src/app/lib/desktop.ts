@@ -203,8 +203,8 @@ declare global {
           feedUrl?: string;
           reason?: string;
         }>;
-        download?: () => Promise<{ ok: boolean; managed?: boolean; reason?: string }>;
-        installAndRestart?: () => Promise<{ ok: boolean; managed?: boolean; reason?: string }>;
+        download?: () => Promise<{ ok: boolean; managed?: boolean; pending?: boolean; reason?: string }>;
+        installAndRestart?: () => Promise<{ ok: boolean; managed?: boolean; pending?: boolean; reason?: string }>;
       };
       recovery?: {
         recordHealthy?: () => Promise<unknown>;

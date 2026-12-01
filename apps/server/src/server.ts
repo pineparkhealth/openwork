@@ -3493,8 +3493,8 @@ function createRoutes(
     return jsonResponse({ allowed: true });
   });
 
-  addRoute(routes, "GET", "/managed-policy/desktop-update-mode", "client", async () => {
-    const response = jsonResponse(await managedDesktopPolicy(config).desktopUpdateMode());
+  addRoute(routes, "GET", "/managed-policy/desktop-update-mode", "client", async (ctx) => {
+    const response = jsonResponse(await managedDesktopPolicy(config).desktopUpdateMode(new URL(ctx.request.url).searchParams.get("refresh") === "1"));
     response.headers.set("Cache-Control", "no-store");
     return response;
   });

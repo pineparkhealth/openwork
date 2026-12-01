@@ -1,9 +1,9 @@
-import { resolveUpdatePolicy, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
 import { readFile, mkdir, writeFile, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveUpdatePolicy, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
 import {
   MACOS_MANAGED_UPDATE_DOMAIN,
   MANAGED_UPDATES_MESSAGE,
@@ -358,7 +358,7 @@ export function registerUpdaterIpc({
   arch = process.arch,
   env = process.env,
   readManagedUpdatePolicy = () => readOsManagedUpdatePolicy({ platform, domain: appIdentifier, env }),
-  readUpdatePolicy = async () => resolveUpdatePolicy(await readManagedUpdatePolicy(), null, distribution),
+  readUpdatePolicy = async (_refresh = false) => resolveUpdatePolicy(await readManagedUpdatePolicy(), null, distribution),
   // Throws while the installation still has to be activated. Until then no Den
   // is known, so the organization's allowed-versions policy cannot be honoured
   // and the renderer must not be able to check for, stage, or install updates.
@@ -413,24 +413,20 @@ export function registerUpdaterIpc({
     }
   }
 
-  async function updatePolicy() {
+  async function updatePolicy(refresh = false) {
     try {
-      return await readUpdatePolicy();
+      return await readUpdatePolicy(refresh);
     } catch (error) {
       console.warn("[updater] failed to read update policy", error);
       return resolveUpdatePolicy(null, null, distribution);
     }
   }
 
-  async function blockedUpdate() {
-    const policy = await updatePolicy();
+  async function blockedUpdate(refresh = false) {
+    const policy = await updatePolicy(refresh);
     if (!policy.managed && !policy.pending) return null;
     await disarmManagedUpdater();
     return policy.managed ? { managed: true, reason: MANAGED_UPDATES_REASON } : { pending: true, reason: "policy-pending" };
-  }
-
-  async function assertUpdateActivation() {
-    if ((await updatePolicy()).policySource !== "device") assertActivation();
   }
 
   async function disarmManagedUpdater() {
@@ -839,7 +835,7 @@ export function registerUpdaterIpc({
         ...updaterChannelState(app, channel, null, manifestChannel),
       };
     }
-    await assertUpdateActivation();
+    assertActivation();
     const preserveStaged = options?.preserveStaged === true;
     if (preserveStaged && updateDownloaded && stagedUpdate?.channel !== channel) {
       return {
@@ -916,7 +912,7 @@ export function registerUpdaterIpc({
   ipcMain.handle("openwork:updater:download", async () => queueUpdaterOperation(async () => {
     const policy = await blockedUpdate();
     if (policy) return { ok: false, ...policy };
-    await assertUpdateActivation();
+    assertActivation();
     const updater = await ensureAutoUpdater();
     if (!updater) return { ok: false, reason: "unavailable" };
     try {
@@ -970,7 +966,7 @@ export function registerUpdaterIpc({
   ipcMain.handle("openwork:updater:installAndRestart", async () => queueUpdaterOperation(async () => {
     const policy = await blockedUpdate();
     if (policy) return { ok: false, ...policy };
-    await assertUpdateActivation();
+    assertActivation();
     if (!updateDownloaded) return { ok: false, reason: "update-not-downloaded" };
     const updater = await ensureAutoUpdater();
     if (!updater) return { ok: false, reason: "unavailable" };
@@ -999,7 +995,7 @@ export function registerUpdaterIpc({
   }
 
   async function prepareForQuit() {
-    await blockedUpdate();
+    await blockedUpdate(updateDownloaded);
   }
 
   return { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit };

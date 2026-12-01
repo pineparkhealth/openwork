@@ -1,44 +1,46 @@
-import { createHash } from "node:crypto";
-import type { CloudProviderDenSession } from "./cloud-provider-sync.js";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { z } from "zod";
 import type { ServerConfig } from "./types.js";
-import { createWorkspaceKvStore, isRecord } from "./workspace-kv-store.js";
+import { runtimeDbPath } from "./runtime-db.js";
 
-type Mode = "managed" | "in_app";
-type Entry = { scope: string; mode: Mode } | null;
-const store = createWorkspaceKvStore<Entry>({
-  tableName: "runtime_desktop_update_mode", valueColumn: "mode_json",
-  parse(json) {
-    const value: unknown = JSON.parse(json);
-    return isRecord(value) && typeof value.scope === "string" && (value.mode === "managed" || value.mode === "in_app")
-      ? { scope: value.scope, mode: value.mode } : null;
-  },
-  serialize: JSON.stringify,
+const entrySchema = z.object({
+  origin: z.string(), organizationId: z.string(), memberId: z.string(),
+  mode: z.enum(["managed", "in_app"]), verified: z.boolean(),
 });
-const KEY = "__desktop__";
-
-export function desktopUpdateSessionScope(session: CloudProviderDenSession): string {
-  return createHash("sha256").update(JSON.stringify([session.baseUrl, session.orgId, session.token])).digest("hex");
-}
+type Entry = z.infer<typeof entrySchema>;
+type Organization = Pick<Entry, "origin" | "organizationId">;
 
 export function createDesktopUpdateModeCache(config: ServerConfig) {
+  const path = `${runtimeDbPath(config)}.desktop-update-mode.json`;
   let pending: Promise<unknown> = Promise.resolve();
   function queue<T>(action: () => Promise<T>): Promise<T> {
     const next = pending.then(action, action);
     pending = next;
     return next;
   }
+  async function readEntry() {
+    return readFile(path, "utf8").then(text => entrySchema.safeParse(JSON.parse(text)).data ?? null).catch(() => null);
+  }
+  async function save(entry: Entry | null) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(`${path}.tmp`, JSON.stringify(entry), { mode: 0o600 });
+    await rename(`${path}.tmp`, path);
+  }
   return {
-    read: (scope: string | null) => queue(async () => {
-      const entry = await store.get(config, KEY);
-      if (entry && scope && scope !== entry.scope) {
-        await store.set(config, KEY, null);
-        return null;
-      }
-      return entry?.mode ?? null;
+    read: () => queue(async () => {
+      const entry = await readEntry();
+      return entry && (entry.verified || entry.mode === "managed") ? entry.mode : null;
     }),
-    write: (scope: string, mode: Mode) => queue(async () => {
-      const entry = await store.get(config, KEY);
-      if (entry?.scope !== scope || entry.mode !== mode) await store.set(config, KEY, { scope, mode });
+    begin: (organization: Organization) => queue(async () => {
+      const entry = await readEntry();
+      if (!entry) return;
+      if (entry.origin !== organization.origin || entry.organizationId !== organization.organizationId) await save(null);
+      else if (entry.verified) await save({ ...entry, verified: false });
+    }),
+    write: (entry: Omit<Entry, "verified">) => queue(async () => {
+      const next = { ...entry, verified: true };
+      if (JSON.stringify(await readEntry()) !== JSON.stringify(next)) await save(next);
     }),
   };
 }

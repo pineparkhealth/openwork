@@ -92,7 +92,7 @@ function fakeUpdaterHarness({ version, platform, manualNativeStaging }) {
  *   manualNativeStaging?: boolean,
  *   nativeStagingTimeoutMs?: number,
  *   assertActivation?: () => void,
- *   readManagedUpdatePolicy?: () => Promise<{ managed: boolean, mode: "managed" | "self", source: string | null }>,
+ *   readManagedUpdatePolicy?: () => Promise<{ managed: boolean, mode: "managed" | "in_app" | "self", source: string | null }>,
  *   env?: Record<string, string | undefined>,
  * }} options
  */
@@ -1681,5 +1681,20 @@ describe("cross-platform managed update policy (Windows and Linux)", () => {
         await rm(tempDir, { recursive: true, force: true });
       }
     });
+  }
+});
+
+it("device in-app mode does not let an unactivated install check, download, or install", async () => {
+  const fixture = await registerFakeUpdaterIpc({
+    version: "1.2.3",
+    readManagedUpdatePolicy: async () => ({ managed: false, mode: "in_app", source: "fixture" }),
+    assertActivation() { throw new Error("activation required"); },
+  });
+  try {
+    for (const action of ["check", "download", "installAndRestart"]) {
+      await assert.rejects(() => fixture.handlers.get(`openwork:updater:${action}`)(), /activation required/);
+    }
+  } finally {
+    await rm(fixture.tempDir, { recursive: true, force: true });
   }
 });

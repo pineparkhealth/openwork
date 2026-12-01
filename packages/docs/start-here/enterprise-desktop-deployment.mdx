@@ -62,11 +62,11 @@ Deployment details worth knowing:
 
 When IT distributes OpenWork updates, an organization admin can enable **IT-managed updates** in **Den → Settings → Desktop app**, next to **Allowed versions**. The default is in-app updates. This switch turns the in-app updater off; it does not select which versions IT distributes.
 
-If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. A different sign-in must get its own answer. Before the first answer, an Enterprise build does not check for, download, stage, or install updates. Public and Cloud builds continue to allow in-app updates when no answer is available.
+If there is no device override, OpenWork uses the last answer it received for that Den organization and account, including offline or after sign-out. The cache is scoped to the trusted Den origin, organization, and membership. An unverified same-organization session can retain a cached managed restriction but cannot use a cached in-app answer until Den confirms it. A successful response from older Den without the field means in-app updates. Before the first answer, an Enterprise build does not check for, download, stage, or install updates. Public and Cloud builds continue to allow in-app updates when no answer is available.
 
 ### Optional: override Den with device policy
 
-Use an OS policy for devices that need a different setting or must be managed before their first Den connection. An explicit `managed` or `in_app` value takes precedence over Den, in both directions.
+Use an OS policy for devices that need a different setting or must be managed before their first Den connection. An explicit `managed` or `in_app` value takes precedence over Den, in both directions. Invalid values do not override Den. The examples below use `managed`; substitute `in_app` to explicitly enable in-app updates.
 
 Every platform uses the same key (`OpenWorkUpdateMode`) and string value (`managed`), stored in each operating system's standard administrator-only policy location. Unlike `desktop-bootstrap.json` (which lives in a user-writable profile directory for server discovery), this setting is never read from user-writable files or preferences so standard users cannot override or delete it.
 
@@ -150,10 +150,12 @@ sudo chown root:root /etc/openwork/policies.json
 sudo chmod 0644 /etc/openwork/policies.json
 ```
 
+Den answers are accepted only from the configured trusted or activated Den origin (otherwise OpenWork’s default Den origin). Point self-hosted builds at the correct origin in desktop configuration. The local answer is stored in the user profile and is not a tamper-resistant policy; use device policy for that. Settings may take up to the next 30-second poll to reflect a locally observed policy change.
+
 ### Runtime behavior when managed
 
-- **Takes effect immediately and offline.** The policy is read locally before sign-in and while offline. Neither Den organization settings nor in-app user settings can re-enable self-updates while `OpenWorkUpdateMode` is set to `managed`.
-- **No elevation prompts or background installers.** OpenWork skips automatic and manual update checks, downloads, Squirrel/ShipIt staging on macOS, NSIS self-updates and UAC prompts on Windows, AppImage and package self-updates on Linux, install-on-quit, and recovery installer launches. Any pending update downloaded before the policy took effect is disarmed and cleared instead of installed.
+- **Works before sign-in and offline.** The policy is read locally before sign-in and while offline. Neither Den organization settings nor in-app user settings can re-enable self-updates while `OpenWorkUpdateMode` is set to `managed`.
+- **No elevation prompts or background installers.** OpenWork skips automatic and manual update checks, downloads, Squirrel/ShipIt staging on macOS, NSIS self-updates and UAC prompts on Windows, AppImage and package self-updates on Linux, install-on-quit, and recovery installer launches. OpenWork disarms its pending install and attempts to clean stale staging files; it cannot guarantee recall of an update already handed to the operating system.
 - **Clear UI state.** **Settings > Updates** displays **Updates are managed by your IT team** and identifies the source instead of showing update controls. Before the first Den answer on Enterprise, it shows a waiting message instead.
 - **Returning to in-app updates.** Turn off **IT-managed updates** in Den. If a device policy is set, remove it to follow Den or set it to `in_app` to override Den. This cannot recall an installer already launched by the OS.
 

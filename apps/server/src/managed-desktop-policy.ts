@@ -1,8 +1,8 @@
-import { createDesktopUpdateModeCache, desktopUpdateSessionScope } from "./desktop-update-mode-cache.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { DESKTOP_POLICY_ENFORCEMENT_ENABLED, desktopConfigSchema, isLocalModelProviderId, localModelsAllowed, type DesktopConfig } from "@openwork/types/den/desktop-policies-runtime";
 import { PRIVATE_VALUE_EVENTS_ROUTE, PRIVATE_VALUE_FILLS_ROUTE, privateValueFillReportResponseSchema, type PrivateValueEventReport, type PrivateValueFillReport } from "@openwork/types/den/private-value-fills";
+import { createDesktopUpdateModeCache } from "./desktop-update-mode-cache.js";
 import type { CloudProviderDenSession } from "./cloud-provider-sync.js";
 import type { ServerConfig } from "./types.js";
 import { isRecord } from "./workspace-kv-store.js";
@@ -105,16 +105,16 @@ class ManagedDesktopPolicy {
   private generation = 0;
   private readonly desktopUpdateModeCache: ReturnType<typeof createDesktopUpdateModeCache>;
   private desktopUpdateRefreshAt = 0;
-  async desktopUpdateMode() {
+  async desktopUpdateMode(refresh = false) {
     const session = this.session;
     const generation = this.generation;
-    const mode = await this.desktopUpdateModeCache.read(session ? desktopUpdateSessionScope(session) : null);
-    this.identityChanged(generation);
-    if (session && performance.now() >= this.desktopUpdateRefreshAt) {
+    if (session && (refresh || performance.now() >= this.desktopUpdateRefreshAt)) {
       this.desktopUpdateRefreshAt = performance.now() + 60_000;
-      void this.readSandboxDesktopConfig(session, generation).catch(() => undefined);
+      const answer = this.readSandboxDesktopConfig(session, generation).catch(() => undefined);
+      if (refresh) await answer;
     }
-    return { mode };
+    this.identityChanged(generation);
+    return { mode: await this.desktopUpdateModeCache.read() };
   }
   private readonly lookupPersonalAgentsFeature = createPersonalAgentsFeatureLookup(externalFetch);
   private installed: { generation: number; policy: DesktopConfig | null } | undefined;
@@ -144,7 +144,7 @@ class ManagedDesktopPolicy {
       this.session = session;
       this.desktopUpdateRefreshAt = 0;
       this.resetSandboxAuthority();
-      await this.desktopUpdateModeCache.read(desktopUpdateSessionScope(session)).catch(() => undefined);
+      await this.desktopUpdateModeCache.begin({ origin: new URL(session.baseUrl).origin, organizationId: session.orgId }).catch(() => undefined);
       this.identityChanged(generation);
       this.installed = undefined;
       this.onV2OnlyChange?.(false);
@@ -429,13 +429,16 @@ class ManagedDesktopPolicy {
     const promise = (async () => {
       const policy = desktopConfigSchema.parse(await this.readDenJson(session, "/v1/me/desktop-config", generation, false, () => { sentAt = performance.now(); }));
       this.identityChanged(generation);
-      const scope = policy.browserUploadPermissions;
-      if (scope?.enabled && scope.organizationId === session.orgId && policy.desktopUpdateMode
-          && new URL(session.baseUrl).origin === await this.signedOutDenOrigin()) {
-        this.identityChanged(generation);
-        await this.desktopUpdateModeCache.write(desktopUpdateSessionScope(session), policy.desktopUpdateMode).catch(() => undefined);
-        this.identityChanged(generation);
+      const origin = new URL(session.baseUrl).origin;
+      if (origin === await this.signedOutDenOrigin().catch(() => null)) {
+        const scope = policy.desktopUpdatePolicy ?? policy.browserUploadPermissions;
+        if (!scope || scope.organizationId === session.orgId) {
+          this.identityChanged(generation);
+          await this.desktopUpdateModeCache.write({ origin, organizationId: session.orgId,
+            memberId: scope?.memberId ?? "legacy", mode: policy.desktopUpdatePolicy?.mode ?? "in_app" }).catch(() => undefined);
+        }
       }
+      this.identityChanged(generation);
       const rules = agentPermissionRulesOf(policy);
       const requirement = resolveSandboxRequirement(rules);
       const restrictive = rules.some(rule => ["shell", "edit", "external_directory"].includes(rule.action) && rule.effect !== "allow");

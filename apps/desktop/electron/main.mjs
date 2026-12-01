@@ -27,9 +27,9 @@ import { registerMigrationIpc } from "./migration.mjs";
 import { createSystemProxyRelay, systemProxyRelayEnv } from "./system-proxy-relay.mjs";
 import { pickRemoteDebugPort, remoteDebugMenuItems, remoteDebugRelaunchArgs, resolveRemoteDebugPort } from "./remote-debug-port.mjs";
 import { registerSessionPins } from "./session-pins.mjs";
-import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
+import { createRuntimeManager, createSystemCaCertificateVerifyProc, enrichedPath, resolveOpenworkServerConfigPath, sandboxFeatureDenOrigin } from "./runtime.mjs";
 import { MANAGED_UPDATES_MESSAGE, readManagedUpdatePolicy } from "./managed-updates.mjs";
-import { createUpdatePolicyReader, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
+import { createUpdatePolicyReader, readCachedDesktopUpdateMode, UPDATE_POLICY_PENDING_MESSAGE } from "./update-policy.mjs";
 import { registerUpdaterIpc, resolveAppVersion } from "./updater.mjs";
 import { createUiControlServer } from "./ui-control-server.mjs";
 import { createPrivateTextFilter } from "./private-text-filter.mjs";
@@ -2684,7 +2684,6 @@ const desktopCommandHandlers = {
       const executablePath = app.isPackaged ? app.getPath("exe") : process.execPath;
       const policy = await readDesktopUpdatePolicy();
       return {
-        ...policy,
         supported: !policy.managed && !policy.pending,
         reason: policy.managed ? MANAGED_UPDATES_MESSAGE : policy.pending ? UPDATE_POLICY_PENDING_MESSAGE : null,
         executablePath,
@@ -3429,16 +3428,18 @@ registerMigrationIpc({ app, ipcMain });
 const readDesktopUpdatePolicy = createUpdatePolicyReader({
   distribution: DESKTOP_DISTRIBUTION.flavor,
   readDevice: () => readManagedUpdatePolicy({ domain: DESKTOP_DISTRIBUTION.appIdentifier }),
-  readDen: async () => {
+  readDen: async (refresh = false) => {
     const server = await runtimeManager.openworkServerInfo();
-    if (!server.baseUrl || !(server.clientToken ?? server.ownerToken)) return null;
-    // Read the local server's cached answer. The server shares its authenticated
-    // desktop-config fetch with the existing Den policy reader.
-    const response = await fetch(`${server.baseUrl}/managed-policy/desktop-update-mode`, {
-      headers: { Authorization: `Bearer ${server.clientToken ?? server.ownerToken}` },
-      signal: AbortSignal.timeout(1_000),
-    });
-    return response.ok ? (await response.json()).mode : null;
+    if (server.baseUrl && (server.clientToken ?? server.ownerToken)) {
+      const response = await fetch(`${server.baseUrl}/managed-policy/desktop-update-mode${refresh ? "?refresh=1" : ""}`, {
+        headers: { Authorization: `Bearer ${server.clientToken ?? server.ownerToken}` },
+        signal: AbortSignal.timeout(refresh ? 2_000 : 750),
+      }).catch(() => null);
+      if (response?.ok) return (await response.json()).mode;
+    }
+    return readCachedDesktopUpdateMode(process.env.OPENWORK_RUNTIME_DB?.trim()
+      || path.join(path.dirname(resolveOpenworkServerConfigPath()), "runtime.sqlite"),
+      sandboxFeatureDenOrigin(workspaceStore.readDesktopBootstrapConfigSync().apiBaseUrl) ?? "https://api.openworklabs.com");
   },
 });
 const { ensureAutoUpdater, holdInstallForSessionEnd, prepareForQuit } = registerUpdaterIpc({

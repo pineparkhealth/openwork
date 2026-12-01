@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -180,7 +180,14 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
     enterpriseActivation: { activatedAt, denBaseUrl: den.url },
   };
 
-  async function launch(seedBootstrap: boolean): Promise<UpdateLaunch> {
+  const runtimeDb = join(profileRoot, "runtime.sqlite");
+  async function launch(seedBootstrap: boolean, denMode: "in_app" | "managed" | null = null): Promise<UpdateLaunch> {
+    if (denMode) {
+      await mkdir(profileRoot, { recursive: true });
+      await writeFile(`${runtimeDb}.desktop-update-mode.json`, JSON.stringify({
+        origin: den.url, organizationId: "fixture-org", memberId: "fixture-member", mode: denMode, verified: true,
+      }));
+    }
     const name = `packaged-update-install-${launches.length + 1}`;
     // The host appends every launch on this profile to one log; read only this launch's part.
     const logPath = join(profileDir, "electron.log");
@@ -195,6 +202,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
         OPENWORK_ELECTRON_START_URL: "",
         ELECTRON_START_URL: "",
         OPENWORK_EVAL_UPDATE_FEED_URL: feed.url,
+        OPENWORK_RUNTIME_DB: runtimeDb,
       },
     }));
     const log = handle.meta?.log ?? logPath;
