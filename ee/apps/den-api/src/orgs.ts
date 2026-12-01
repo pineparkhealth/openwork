@@ -1295,6 +1295,7 @@ export async function updateOrganizationSettings(input: {
   organizationId: OrgId
   name?: string
   allowedEmailDomains?: readonly string[] | null
+  desktopUpdateMode?: import("@openwork/types/den/desktop-policies").DesktopUpdateMode
   allowedDesktopVersions?: readonly string[] | null
   requireSso?: boolean
   restrictDomainToSso?: boolean
@@ -1321,7 +1322,7 @@ export async function updateOrganizationSettings(input: {
     if (input.allowedEmailDomains !== undefined) {
       updates.allowedEmailDomains = normalizeAllowedEmailDomains(input.allowedEmailDomains).domains
     }
-    if (input.allowedDesktopVersions !== undefined || input.requireSso !== undefined || input.restrictDomainToSso !== undefined || input.sessionLengthHours !== undefined || input.maxSessionLengthDays !== undefined || input.adminReauthMinutes !== undefined || input.brandAppName !== undefined || input.brandLogoUrl !== undefined || input.brandIconUrl !== undefined || input.brandLogoAsset !== undefined || input.brandIconAsset !== undefined || input.brandAccentColor !== undefined) {
+    if (input.desktopUpdateMode !== undefined || input.allowedDesktopVersions !== undefined || input.requireSso !== undefined || input.restrictDomainToSso !== undefined || input.sessionLengthHours !== undefined || input.maxSessionLengthDays !== undefined || input.adminReauthMinutes !== undefined || input.brandAppName !== undefined || input.brandLogoUrl !== undefined || input.brandIconUrl !== undefined || input.brandLogoAsset !== undefined || input.brandIconAsset !== undefined || input.brandAccentColor !== undefined) {
       const rows = await tx
         .select({ metadata: OrganizationTable.metadata })
         .from(OrganizationTable)
@@ -1338,6 +1339,7 @@ export async function updateOrganizationSettings(input: {
         ...normalizeOrganizationMetadata(existingOrganization.metadata).metadata,
       }
 
+      if (input.desktopUpdateMode !== undefined) nextMetadata.desktopUpdateMode = input.desktopUpdateMode
       if (input.allowedDesktopVersions !== undefined) {
         if (input.allowedDesktopVersions === null) {
           delete nextMetadata.allowedDesktopVersions
