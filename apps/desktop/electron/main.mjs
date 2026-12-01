@@ -3435,7 +3435,7 @@ function updatePolicyDenOrigin(bootstrap) {
 function readPackagedBuildEpoch() {
   if (!app.isPackaged) return null;
   try {
-    const stamp = JSON.parse(readFileSync(path.join(app.getAppPath(), "openwork-build-info.json"), "utf8"));
+    const stamp = JSON.parse(readFileSync(path.join(app.getAppPath(), "electron", "generated", "openwork-build-info.json"), "utf8"));
     return typeof stamp?.buildEpoch === "string" ? stamp.buildEpoch : null;
   } catch {
     return null;

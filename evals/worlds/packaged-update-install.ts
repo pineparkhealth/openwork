@@ -155,7 +155,7 @@ export async function packagedUpdateInstallWorld(seed: Seed) {
   if (!sourceBundle) throw new Error(`OPENWORK_EVAL_ELECTRON_BINARY is not inside an .app bundle: ${binary}`);
   const requireDesktop = createRequire(new URL("../../apps/desktop/package.json", import.meta.url));
   const { extractFile } = requireDesktop("@electron/asar");
-  const { buildEpoch } = JSON.parse(extractFile(join(sourceBundle, "Contents/Resources/app.asar"), "openwork-build-info.json").toString("utf8"));
+  const { buildEpoch } = JSON.parse(extractFile(join(sourceBundle, "Contents/Resources/app.asar"), join("electron", "generated", "openwork-build-info.json")).toString("utf8"));
   if (typeof buildEpoch !== "string" || !Number.isFinite(Date.parse(buildEpoch)) || new Date(buildEpoch).toISOString() !== buildEpoch) {
     throw new Error("The installed build must contain a valid packaged build timestamp");
   }
