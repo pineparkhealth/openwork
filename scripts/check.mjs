@@ -27,6 +27,11 @@ export const CHECKS = [
     fix: "Build the embedded server's runtime dependencies before staging them for packaging.",
   },
   {
+    name: "desktop-update-policy-contract",
+    command: ["node", "--test", "packages/types/test/desktop-update-policy.test.ts"],
+    fix: "Keep desktop policy normalization compatible with older Den responses and reject unknown modes.",
+  },
+  {
     name: "demo-desktops-types",
     command: ["pnpm", "exec", "tsc", "-p", "scripts/demo/tsconfig.json"],
     fix: "Fix the demo launcher type errors; do not silence or cast them away.",
