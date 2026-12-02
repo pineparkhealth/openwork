@@ -25,7 +25,7 @@
     "@openwork/sandbox-daytona": "workspace:*",
     "@openwork/sandbox-freestyle": "workspace:*",
     "freestyle": "0.2.13",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "zod": "^4.6.6",
     "@openwork/computer-use": "workspace:*",
     "@openwork/types": "workspace:*"
