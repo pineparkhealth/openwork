@@ -29,6 +29,9 @@ async function resolveExternalFetch(): Promise<ExternalFetch> {
 }
 
 export function externalFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (process.env.OPENWORK_HEALTHCARE_LOCAL === "1") {
+    return Promise.reject(new Error("External services are blocked by the local healthcare profile."));
+  }
   externalFetchPromise ??= resolveExternalFetch();
   return externalFetchPromise.then((resolvedFetch) => resolvedFetch(input, init));
 }

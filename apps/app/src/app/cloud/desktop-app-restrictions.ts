@@ -5,6 +5,7 @@ import {
   localModelsAllowed,
   type DesktopPolicyKey,
 } from "@openwork/types/den/desktop-policies";
+import { isLocalHealthcareProfile } from "../lib/runtime-env";
 import type { DenDesktopConfig } from "../lib/den";
 import type { ModelRef, SettingsTab } from "../types";
 
@@ -41,6 +42,8 @@ export function desktopRestrictionNotice(restriction: DesktopAppRestrictionKey) 
   return desktopPolicyUserNotices[restriction];
 }
 
+const HEALTHCARE_SETTINGS_TABS = new Set<SettingsTab>(["general", "appearance", "shortcuts"]);
+
 const SETTINGS_TABS_WITHOUT_CONTROL = new Set<SettingsTab>(["cloud-account", "usage", "devices"]);
 
 export const SETTINGS_TAB_WITHOUT_CONTROL: SettingsTab = "cloud-account";
@@ -49,6 +52,7 @@ export function isSettingsTabAllowed(input: {
   tab: SettingsTab;
   checkRestriction: DesktopAppRestrictionChecker;
 }) {
+  if (isLocalHealthcareProfile()) return HEALTHCARE_SETTINGS_TABS.has(input.tab);
   if (!input.checkRestriction({ restriction: "allowControlSettings" })) return true;
   return SETTINGS_TABS_WITHOUT_CONTROL.has(input.tab);
 }

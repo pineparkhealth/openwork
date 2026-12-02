@@ -1,3 +1,6 @@
+import { healthcareLocal, healthcareOpenAIKey } from "./healthcare-launch.mjs";
+import { healthcareSlackBotToken } from "./healthcare-slack.mjs";
+import { healthcareElationCredentials } from "./healthcare-elation.mjs";
 import { startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -1994,6 +1997,9 @@ export function createRuntimeManager({
     // below is authoritative.
     const handle = await startEmbeddedServer({
       host,
+      healthcareOpenAIKey: healthcareOpenAIKey(),
+      healthcareSlackToken: healthcareLocal ? healthcareSlackBotToken : undefined,
+      healthcareElationCredentials: healthcareLocal ? healthcareElationCredentials : undefined,
       port: portSelection.port,
       corsOrigins: ["*"],
       approvalMode: "auto",
@@ -2047,6 +2053,13 @@ export function createRuntimeManager({
     }
     ownerToken ||= await issueOwnerToken(baseUrl, tokens.hostToken);
     openworkServerState.ownerToken = ownerToken;
+    if (handle.healthcareEngineStatus) {
+      engineState.baseUrl = baseUrl;
+      engineState.hostname = host;
+      engineState.port = boundPort;
+      engineState.managedByServer = true;
+      engineState.managedIsAlive = () => handle.healthcareEngineStatus().running;
+    }
     if (ownerToken) {
       await persistServerOwnerToken(ownerToken);
     }

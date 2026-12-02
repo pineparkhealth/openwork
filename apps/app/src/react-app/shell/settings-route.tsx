@@ -12,6 +12,7 @@ import { openNewSessionDraft } from "@/react-app/domains/session/chat/new-sessio
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopFeature } from "@/react-app/domains/session/status/use-desktop-feature";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { toast } from "@/components/ui/sonner";
 import { denSessionUpdatedEvent, denSettingsChangedEvent } from "@/app/lib/den-session-events";
 
@@ -531,7 +532,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
       setEmbeddedPath(route.redirectPath);
       return;
     }
-    if (settingsTabBlocked) setEmbeddedPath(SETTINGS_TAB_WITHOUT_CONTROL);
+    if (settingsTabBlocked) setEmbeddedPath(isLocalHealthcareProfile() ? "general" : SETTINGS_TAB_WITHOUT_CONTROL);
   }, [props.embedded, route.redirectPath, settingsTabBlocked]);
 
   const navigateSettingsPath = useCallback((path: string) => {
@@ -2295,6 +2296,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
   }
 
   if (!props.embedded && settingsTabBlocked) {
+    if (isLocalHealthcareProfile()) return <Navigate to="/settings/general" replace />;
     const target = route.tab === "extensions"
       ? selectedWorkspaceId
         ? workspaceExtensionsRoute(selectedWorkspaceId, extensionsPathForRoute(route))
@@ -2830,7 +2832,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
         onClose={() => setCommandPaletteOpen(false)}
         developerMode={developerMode}
         onToggleSidebar={toggleSidebar}
-        onOpenAutomations={() => navigate(automationsRoute())}
+        onOpenAutomations={isLocalHealthcareProfile() ? undefined : () => navigate(automationsRoute())}
         onCreateNewSession={() => void handleCreatePaletteSession()}
         onOpenSession={(workspaceId, sessionId) => {
           navigate(workspaceSessionRoute(workspaceId, sessionId));

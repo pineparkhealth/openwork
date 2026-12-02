@@ -2325,7 +2325,6 @@
     "apps/app/src/app/lib/mcp-app-result-cache.ts",
     "apps/app/src/app/lib/migration.ts",
     "apps/app/src/app/lib/model-behavior.ts",
-    "apps/app/src/app/lib/models-task-analytics.ts",
     "apps/app/src/app/lib/opencode-connections-import.ts",
     "apps/app/src/app/lib/opencode-interruption.ts",
     "apps/app/src/app/lib/opencode-session-native.ts",

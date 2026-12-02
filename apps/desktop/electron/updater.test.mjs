@@ -10,6 +10,7 @@ import path from "node:path";
 import {
   evalUpdaterFeedUrl,
   preventPendingUpdaterInstall,
+  registerDisabledUpdaterIpc,
   registerUpdaterIpc,
   staleUpdaterStateHome,
   staleUpdaterStatePaths,
@@ -28,6 +29,39 @@ import {
 } from "./recovery.mjs";
 
 const fakeApp = { getPath: (key) => (key === "home" ? "/Users/test" : `/Users/test/${key}`) };
+
+describe("disabled updater", () => {
+  it("registers offline handlers without loading an updater", async () => {
+    const handlers = new Map();
+    const app = {
+      getVersion: () => "1.2.3",
+      isPackaged: true,
+    };
+    const updater = registerDisabledUpdaterIpc({
+      app,
+      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    });
+
+    assert.equal(await updater.ensureAutoUpdater(), null);
+    assert.deepEqual(await handlers.get("openwork:updater:check")(), {
+      available: false,
+      channel: "stable",
+      currentVersion: "1.2.3",
+      disabled: true,
+      feedUrl: null,
+      latestVersion: null,
+      reason: "disabled",
+      releaseDate: null,
+      releaseNotes: null,
+      totalBytes: null,
+    });
+    assert.deepEqual(await handlers.get("openwork:recovery:list")(), { releases: [] });
+    assert.deepEqual(await handlers.get("openwork:updater:download")(), {
+      ok: false,
+      reason: "disabled",
+    });
+  });
+});
 
 // Unpackaged builds resolve their version from package.json, so release bumps
 // must not require touching this test.

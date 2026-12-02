@@ -1,3 +1,9 @@
+import { startHealthcareInference } from "./healthcare-inference.js";
+import { createHealthcareSlackBridge } from "./healthcare-slack-bridge.js";
+import {
+  createHealthcareElationBridge,
+  type HealthcareElationCredentials,
+} from "./healthcare-elation-bridge.js";
 import { startupPhase } from "./startup-phase.js";
 import { managedDesktopPolicy } from "./managed-desktop-policy.js";
 import { assertSandboxEngineIdle, sandboxPolicyPending } from "./sandbox-engine-transition.js";
@@ -705,6 +711,9 @@ export function createEngineV2Preview(options: {
   hostReadRequest?: (path: string, init?: RequestInit) => Promise<unknown>;
   prepareDriveUpload?: PrepareDriveUpload;
   fileSends?: Parameters<typeof createV2ContextBridge>[3];
+  healthcareOpenAIKey?: string;
+  healthcareSlackToken?: () => string | null | undefined;
+  healthcareElationCredentials?: () => HealthcareElationCredentials | null | undefined;
   providerSession?: () => CloudProviderDenSession | null;
   waits?: Partial<typeof ENGINE_V2_UPKEEP_WAITS>;
   autoUpgradeIdle?: () => Promise<boolean>;
@@ -714,25 +723,27 @@ export function createEngineV2Preview(options: {
   const waits = { ...ENGINE_V2_UPKEEP_WAITS, ...options.waits };
   const rootDir = join(runtimeStorageDir(config), "opencode-v2", "state");
   const workspaceDir = join(rootDir, "workspace");
-  seedFreshInstallEngineState(config);
+  const healthcareKey = options.healthcareOpenAIKey;
+  if (!healthcareKey) seedFreshInstallEngineState(config);
   const initialState = resolveInitialEngineV2PreviewState(process.env, readEngineV2PreviewState(config));
   let engineOrigin: EngineOrigin = initialState.engineOrigin ?? "manual";
   let engineChangedAt = initialState.engineChangedAt;
   let engineForced = initialState.engineForced === true;
-  const autoUpgradeEnabled = !hasExternalOpencode(config) && config.engineAutoUpgrade !== false && !process.env.OPENWORK_ENGINE_V2_PREVIEW?.trim();
+  const autoUpgradeEnabled = !healthcareKey && !hasExternalOpencode(config) && config.engineAutoUpgrade !== false && !process.env.OPENWORK_ENGINE_V2_PREVIEW?.trim();
   let autoUpgradeRetry = initialState.autoUpgradeRetry;
   const autoUpgradeAbort = new AbortController();
   let autoUpgradeJob: Promise<void> | undefined;
   let stopping = false;
-  let enabled = initialState.enabled;
-  let chatRouting = initialState.chatRouting === true;
+  let enabled = Boolean(healthcareKey) || initialState.enabled;
+  let chatRouting = Boolean(healthcareKey) || initialState.chatRouting === true;
   const ownsGateway = () => options.providerSession !== undefined;
-  let v2Only = false;
+  let v2Only = Boolean(healthcareKey);
   let v2OnlyJob: Promise<void> | undefined;
   let v1UnavailableReason: string | undefined;
   const adoptedHistoryReason = "This history has been opened by OpenCode v2. Switching to v1 would leave new chats outside v2 history.";
   let selectedHistoryDatabase = initialState.historyDatabase;
   async function selectHistoryDatabase(): Promise<string> {
+    if (healthcareKey) return join(rootDir, "healthcare-history.db");
     if (!selectedHistoryDatabase) {
       selectedHistoryDatabase = await resolveOpencodeHistoryDatabase(rootDir);
       await persistState();
@@ -764,6 +775,9 @@ export function createEngineV2Preview(options: {
   let lastWarning: string | undefined;
   const warn = (message: string) => { lastWarning = `${new Date().toISOString()} ${message}`; };
   let sidecar: ManagedOpencodeV2Server | undefined;
+  let healthcareInference: Awaited<ReturnType<typeof startHealthcareInference>> | undefined;
+  let healthcareSlackBridge: Awaited<ReturnType<typeof createHealthcareSlackBridge>> | undefined;
+  let healthcareElationBridge: Awaited<ReturnType<typeof createHealthcareElationBridge>> | undefined;
   let contextBridge: Awaited<ReturnType<typeof createV2ContextBridge>> | undefined;
   let providerSessionBridge: Awaited<ReturnType<typeof createV2ProviderSessionBridge>> | undefined;
   let privateValuesBridge: Awaited<ReturnType<typeof createV2PrivateValuesBridge>> | undefined;
@@ -793,6 +807,7 @@ export function createEngineV2Preview(options: {
   }
 
   function syncWorkspaceMcp(workspaceId: string, directory: string, options: { reconnect?: string[]; servers?: string[]; background?: boolean } = {}): Promise<void> {
+    if (healthcareKey) return Promise.resolve();
     const named = options.servers ?? options.reconnect;
     let location = mcpLocations.get(directory);
     if (!location) {
@@ -915,6 +930,7 @@ export function createEngineV2Preview(options: {
     return desired.forceSandbox !== applied.forceSandbox;
   }
   async function projectIsolationStatus(): Promise<{ pending: boolean; effectiveAllowHostExecution: boolean }> {
+    if (healthcareKey) return { pending: false, effectiveAllowHostExecution: true };
     const policy = managedDesktopPolicy(config);
     const [desired, applied] = await Promise.all([readSandboxSettings(config), readAppliedSandboxSettings(config)]);
     const required = await policy.requiresSandbox(desired.forceSandbox);
@@ -943,6 +959,7 @@ export function createEngineV2Preview(options: {
     }
   }
   async function ensureProjectIsolation(change: { deferBusy?: boolean } = {}): Promise<void> {
+    if (healthcareKey) return;
     if (isolationInFlight) return waitForIsolation(isolationInFlight).catch(error => handleIsolationError(error, change.deferBusy));
     const pending = (async () => {
       if (startPromise) await startPromise;
@@ -990,6 +1007,18 @@ export function createEngineV2Preview(options: {
   }
 
   async function assertSandboxReady(directory: string): Promise<void> {
+    if (healthcareKey) {
+      const result = await sidecar?.fetchJson("/api/plugin", { directory, timeoutMs: 10_000 });
+      const entries = isRecord(result?.json) && Array.isArray(result.json.data) ? result.json.data : [];
+      const instance = engineInstanceId();
+      const expected = join(rootDir, ...(instance ? ["instances", instance] : []), "provider-filters-plugin");
+      if (result?.status !== 200 || !entries.some(entry => isRecord(entry)
+        && entry.id === "openwork.provider-filters" && isRecord(entry.state) && entry.state.status === "active"
+        && isRecord(entry.source) && entry.source.type === "local" && entry.source.path === expected)) {
+        throw new ApiError(503, "healthcare_policy_unavailable", "The local healthcare policy could not be verified. Restart OpenWork before sending a prompt.");
+      }
+      return;
+    }
     const policy = managedDesktopPolicy(config);
     await policy.assertHostExecution().catch(() => undefined);
     await ensureProjectIsolation();
@@ -1138,6 +1167,7 @@ export function createEngineV2Preview(options: {
   }
 
   function scheduleMirror(): void {
+    if (healthcareKey) return;
     mirrorDirty = true;
     if (mirrorInFlight) return;
     mirrorInFlight = (async () => {
@@ -1186,30 +1216,45 @@ export function createEngineV2Preview(options: {
     providerSessionBridge = undefined;
     const valuesBridge = privateValuesBridge;
     privateValuesBridge = undefined;
+    const inference = healthcareInference;
+    healthcareInference = undefined;
+    const slackBridge = healthcareSlackBridge;
+    healthcareSlackBridge = undefined;
+    const elationBridge = healthcareElationBridge;
+    healthcareElationBridge = undefined;
     try {
-      await Promise.all([bridge?.close(), sessionBridge?.close(), valuesBridge?.close(), active?.close()]);
+      await Promise.all([bridge?.close(), sessionBridge?.close(), valuesBridge?.close(), slackBridge?.close(), elationBridge?.close(), active?.close(), inference?.close()]);
     } catch (error) {
       lastError = errorMessage(error);
     }
   }
 
   async function startSidecar(): Promise<void> {
-    const resolved = await resolveBinary(config);
+    const bundledPath = process.env.OPENWORK_OPENCODE2_BIN?.trim();
+    if (healthcareKey && !bundledPath) throw new Error("The bundled OpenCode v2 engine is required for the local healthcare profile.");
+    const resolved: ResolvedBinary = healthcareKey && bundledPath ? { bin: bundledPath, source: "env" } : await resolveBinary(config);
     binSource = resolved.source;
     if (!enabled || !allowRunning) return;
     await mkdir(workspaceDir, { recursive: true });
     await rm(join(rootDir, "cloud-skills"), { recursive: true, force: true });
-    const opencodeModelsUrl = await resolveOpencodeModelsUrl();
-    await applySandboxSettings(config);
+    if (healthcareKey) healthcareInference = await startHealthcareInference(healthcareKey);
+    if (healthcareKey && options.healthcareSlackToken) {
+      healthcareSlackBridge = await createHealthcareSlackBridge(options.healthcareSlackToken);
+    }
+    if (healthcareKey && options.healthcareElationCredentials) {
+      healthcareElationBridge = await createHealthcareElationBridge(options.healthcareElationCredentials);
+    }
+    const opencodeModelsUrl = healthcareKey ? undefined : await resolveOpencodeModelsUrl();
+    if (!healthcareKey) await applySandboxSettings(config);
     contextBridge = options.hostReadRequest ? await createV2ContextBridge(options.hostReadRequest, connection, options.prepareDriveUpload, options.fileSends, config) : undefined;
     providerSessionBridge = options.providerSession ? await createV2ProviderSessionBridge(() =>
       options.providerSession?.() ?? null) : undefined;
     await privateValuesBridge?.close();
-    privateValuesBridge = await createV2PrivateValuesBridge();
+    privateValuesBridge = healthcareKey ? undefined : await createV2PrivateValuesBridge();
     const globalSkills = globalSkillDirectories();
     const historyDatabase = await selectHistoryDatabase();
     const policy = managedDesktopPolicy(config);
-    const systemProxyEnv = systemProxy.wanted() ? await systemProxy.env() : {};
+    const systemProxyEnv = !healthcareKey && systemProxy.wanted() ? await systemProxy.env() : {};
     const managed = await createManagedOpencodeV2Server({
       ...(policy.projectIsolationTransition() && contextBridge?.sandbox ? {
         isolateProjectConfig: async () => {
@@ -1219,19 +1264,22 @@ export function createEngineV2Preview(options: {
       } : {}),
       historyDatabase,
       contextTools: contextBridge,
-      cloudSkillFoldersDirectory: cloudSkillFoldersRoot(config),
+      ...(!healthcareKey ? { cloudSkillFoldersDirectory: cloudSkillFoldersRoot(config) } : {}),
+      healthcareProvider: healthcareInference?.provider,
+      healthcareSlack: healthcareSlackBridge,
+      healthcareElation: healthcareElationBridge,
       ...(providerSessionBridge ? { providerSession: providerSessionBridge } : {}),
-      privateValues: { url: privateValuesBridge.url, token: privateValuesBridge.token },
+      ...(privateValuesBridge ? { privateValues: { url: privateValuesBridge.url, token: privateValuesBridge.token } } : {}),
       bin: resolved.bin,
       rootDir,
       instanceId: engineInstanceId(),
-      env: { ...systemProxyEnv, OPENCODE_MODELS_URL: opencodeModelsUrl },
-      permissions: async () => {
+      env: { ...systemProxyEnv, ...(opencodeModelsUrl ? { OPENCODE_MODELS_URL: opencodeModelsUrl } : {}) },
+      permissions: healthcareKey ? undefined : async () => {
         const runtime = await readGlobalRuntimeOpencodeConfig(config);
         return executionRules(runtime.managedPolicy?.execution);
       },
-      skills: [globalSkills.openwork, globalSkills.agentLegacy],
-      agentPermissions: async () => {
+      skills: healthcareKey ? [] : [globalSkills.openwork, globalSkills.agentLegacy],
+      agentPermissions: healthcareKey ? undefined : async () => {
         const policy = (await readGlobalRuntimeOpencodeConfig(config)).managedPolicy;
         const rules = agentPermissionRulesOf(policy);
         const managed = policy?.managedOpencodeConfig;
@@ -1251,6 +1299,9 @@ export function createEngineV2Preview(options: {
     }
     try {
       const health = await managed.health();
+      if (healthcareKey && health.version.replace(/^v/, "") !== OPENCODE_V2_VERSION) {
+        throw new Error("Healthcare profile requires the bundled OpenCode v2 version.");
+      }
       version = health.version;
       pid = health.pid;
       running = health.healthy;
@@ -1429,7 +1480,7 @@ export function createEngineV2Preview(options: {
   }
 
   function warmWorkspace(workspaceId: string, directory: string): void {
-    if (!sidecar || mcpLocations.has(directory)) return;
+    if (healthcareKey || !sidecar || mcpLocations.has(directory)) return;
     void localSandboxRuntime(config).prepare(directory, "workspace-ready");
     void ensureWorkspaceReady(directory).catch(() => undefined);
     void syncWorkspaceMcp(workspaceId, directory).catch((error) => warn(`MCP: ${errorMessage(error)}`));
@@ -1491,6 +1542,7 @@ export function createEngineV2Preview(options: {
   }
 
   async function setV2Only(next: boolean): Promise<EngineV2PreviewStatus> {
+    if (healthcareKey) return status();
     const needsSwitch = next && !chatRouting;
     if (v2Only === next && !needsSwitch) return status();
     v2Only = next;
@@ -1520,6 +1572,10 @@ export function createEngineV2Preview(options: {
 
   function startWhenReady(): void {
     if (stopping) return;
+    if (healthcareKey) {
+      void start().catch(recordStartError);
+      return;
+    }
     if (autoUpgradeEnabled && !config.readOnly && !chatRouting && !autoUpgradeJob && !chosenV1Manually()) {
       autoUpgradeJob = autoUpgrade().then(success => { if (success) autoUpgradeJob = undefined; });
     } else if (enabled && engineOrigin !== "reverted" && !(autoUpgradeEnabled && !chatRouting && !chosenV1Manually())) void start().catch(recordStartError);

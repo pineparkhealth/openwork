@@ -73,6 +73,11 @@ export const CHECKS = [
     fix: "Name the package @openwork/<folder> (@openwork-ee/<folder> under ee/), family first, as the message says.",
   },
   {
+    name: "healthcare-mit-boundary",
+    command: ["node", "scripts/check-healthcare-mit-boundary.mjs"],
+    fix: "Remove the production dependency or source import from ee/ before packaging the healthcare desktop app.",
+  },
+  {
     name: "code-habits",
     command: ["node", "scripts/check-code-habits.mjs"],
     fix: "Remove the comment, effect, any, cast, non-null assertion, suppression or console.log as the message says. Do not add it to the baseline.",

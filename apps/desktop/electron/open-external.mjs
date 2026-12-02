@@ -39,6 +39,9 @@ export function resetPendingExternalOpensForTest() {
 
 export async function openExternalUrl(url, deps = {}) {
   const env = deps.env ?? process.env;
+  if (env.OPENWORK_HEALTHCARE_LOCAL === "1") {
+    return { ok: false, error: "External links are blocked by the local healthcare profile." };
+  }
   if (env.OPENWORK_SIMULATE_OPEN_EXTERNAL_FAILURE === "1") {
     const message = "simulated failure";
     // why: enables evals to prove the failure UX without breaking a real machine.

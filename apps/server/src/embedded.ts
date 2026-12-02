@@ -1,3 +1,4 @@
+import { assertHealthcareProjectKey } from "./healthcare-inference.js";
 import { randomUUID } from "node:crypto";
 import { stopTaskRecovery } from "./task-recovery.js";
 import { existsSync } from "node:fs";
@@ -37,8 +38,12 @@ import { migrateOpenworkCloudMcpRuntimeConfig } from "./cloud-mcp-health.js";
 import { migrateWorkspaceRuntimeConfigToEngineGlobal } from "./runtime-opencode-config-store.js";
 import { resolveOpencodeModelsUrl } from "./opencode-models-url.js";
 import type { LocalManagedMcpVaultKeyProvider, ServerConfig } from "./types.js";
+import type { HealthcareElationCredentials } from "./healthcare-elation-bridge.js";
 
 export type EmbeddedServerOptions = CliArgs & {
+  healthcareOpenAIKey?: string;
+  healthcareSlackToken?: () => string | null | undefined;
+  healthcareElationCredentials?: () => HealthcareElationCredentials | null | undefined;
   manageOpencode?: boolean;
   opencodeBin?: string;
   opencodeCwd?: string;
@@ -59,21 +64,36 @@ export type EmbeddedServerHandle = {
   managedOpencodeExecution: OpencodeExecutionSnapshot | null;
   managedOpencode: { pid: number | null; isAlive: () => boolean } | null;
   managedOpencodePool: () => EnginePoolSnapshot | null;
+  healthcareEngineStatus?: () => { running: boolean };
   stop: () => Promise<void>;
 };
 
 export async function startEmbeddedServer(options: EmbeddedServerOptions): Promise<EmbeddedServerHandle> {
   const config = await resolveServerConfig(options);
+  const healthcareOpenAIKey = options.healthcareOpenAIKey;
+  if (healthcareOpenAIKey !== undefined) {
+    assertHealthcareProjectKey(healthcareOpenAIKey);
+    if (config.host !== "127.0.0.1" || config.externalOpencode || config.workspaces.some(workspace => workspace.workspaceType !== "local")) {
+      throw new Error("Healthcare profile requires a loopback server and its managed OpenCode v2 engine.");
+    }
+    config.healthcareLocal = true;
+  }
+  if (options.healthcareSlackToken && !config.healthcareLocal) {
+    throw new Error("The healthcare Slack connector requires the local healthcare profile.");
+  }
+  if (options.healthcareElationCredentials && !config.healthcareLocal) {
+    throw new Error("The healthcare Elation connector requires the local healthcare profile.");
+  }
   config.localManagedMcpVaultKey = options.localManagedMcpVaultKey;
   config.driveFileApproval = options.driveFileApproval;
-  config.anonymousInference = options.anonymousInference;
+  config.anonymousInference = config.healthcareLocal ? undefined : options.anonymousInference;
   config.trustedDenOrigin = options.trustedDenOrigin;
   config.engineSystemProxyEnv = options.engineSystemProxyEnv;
   config.freshInstallEngine = options.freshInstallEngine;
   if (options.engineAutoUpgrade !== undefined) {
     config.engineAutoUpgrade = options.engineAutoUpgrade;
   }
-  config.resumeInterruptedTasks = options.resumeInterruptedTasks === true && options.manageOpencode === true && !config.opencodeBaseUrl;
+  config.resumeInterruptedTasks = !config.healthcareLocal && options.resumeInterruptedTasks === true && options.manageOpencode === true && !config.opencodeBaseUrl;
   const logger = createServerLogger(config);
 
   let managedOpencode: ManagedOpencodeServer | null = null;
@@ -175,13 +195,20 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
 
   if (!config.readOnly) {
     await ensureLocalWorkspaceFiles(config.workspaces);
-    await migrateOpenworkCloudMcpRuntimeConfig(config);
-    await migrateWorkspaceRuntimeConfigToEngineGlobal(config);
+    if (!config.healthcareLocal) {
+      await migrateOpenworkCloudMcpRuntimeConfig(config);
+      await migrateWorkspaceRuntimeConfigToEngineGlobal(config);
+    }
   }
 
-  const manageEngine = !config.opencodeBaseUrl && options.manageOpencode === true
+  const manageEngine = !config.healthcareLocal && !config.opencodeBaseUrl && options.manageOpencode === true
     && shouldStartManagedEngine(config.workspaces);
-  server = await duringStartup(() => startServer(config, { deferManagedEngineStartup: manageEngine }));
+  server = await duringStartup(() => startServer(config, {
+    deferManagedEngineStartup: manageEngine,
+    healthcareOpenAIKey,
+    healthcareSlackToken: options.healthcareSlackToken,
+    healthcareElationCredentials: options.healthcareElationCredentials,
+  }));
   config.port = server.port;
   const serverUrl = `http://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
 
@@ -317,6 +344,7 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
         }
       : null,
     managedOpencodePool: () => enginePool?.snapshot() ?? null,
+    ...(config.healthcareLocal ? { healthcareEngineStatus: server.engineV2Status } : {}),
     stop,
   };
 }

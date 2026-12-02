@@ -1,4 +1,4 @@
-import { isDesktopRuntime } from "@/app/lib/runtime-env";
+import { isDesktopRuntime, isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import type { PlatformCapabilities } from "@/app/lib/platform-capabilities";
 import type { DesktopAppRestrictionChecker } from "@/app/cloud/desktop-app-restrictions";
 import type { SettingsTab } from "@/app/types";
@@ -71,7 +71,7 @@ export function buildCommandPaletteSettingsItems(input: {
     },
   }));
 
-  const libraryItems = LIBRARY_SECTIONS.map((section): PaletteItem => ({
+  const libraryItems = isLocalHealthcareProfile() ? [] : LIBRARY_SECTIONS.map((section): PaletteItem => ({
     id: `settings:extensions/${section.slug}`,
     title: section.title,
     detail: section.detail,

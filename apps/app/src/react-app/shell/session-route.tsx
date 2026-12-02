@@ -1,5 +1,7 @@
 /** @jsxImportSource react */
 import { cloudMcpModelContext } from "@/react-app/domains/connections/cloud-mcp-model-context";
+import { LOCAL_HEALTHCARE_MODEL } from "@openwork/types/desktop-ipc";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { freeAutoSwitchedOff, modelForNewTask, openComposerModelPickerEvent } from "@/app/lib/inference-access";
 import { useAutoAccess, useObservedAutoAccessSnapshot } from "@/react-app/domains/cloud/auto-access-ui";
 import { newSessionDraftSlot, newSessionDraftOwnerKey, openNewSessionDraft } from "@/react-app/domains/session/chat/new-session-destination";
@@ -441,6 +443,7 @@ function personalAgentsOrganizationIdNow(snapshot: { scope: AgentScope; token: s
 const NO_ORG_FEATURES: Record<string, boolean> = {};
 
 export function SessionRoute() {
+  const healthcare = isLocalHealthcareProfile();
   const agentsDen = useAutomationsDenContext();
   const orgFeaturesKey = useMemo(
     () => (agentsDen.ready && agentsDen.organizationId ? ["den", "org-features", agentsDen.organizationId] : null),
@@ -476,7 +479,7 @@ export function SessionRoute() {
   const local = useLocal();
   const automationDeploymentEnabled = useAutomationDeploymentEnabled();
   const automationsEnabled = automationDeploymentEnabled;
-  const automationsSurfaceAvailable = cloudSurfaceAvailable({
+  const automationsSurfaceAvailable = !healthcare && cloudSurfaceAvailable({
     deploymentEnabled: automationsEnabled,
     authChecking: denAuthChecking,
     signedIn: denAuth.isSignedIn,
@@ -637,14 +640,14 @@ export function SessionRoute() {
   }, [orgConfiguredDefaultModel, opencodeBaseUrl, unusableOrgDefaultKey]);
   const newChatDefault = newChatDefaultModel({ workspaceDefault, orgDefault: orgNewTaskModel,
     appDefault: { model: local.prefs.defaultModel, variant: local.prefs.modelVariant ?? null } });
-  const configuredNewTaskModel = newChatDefault.model;
+  const configuredNewTaskModel = healthcare ? LOCAL_HEALTHCARE_MODEL : newChatDefault.model;
   const autoAccessWorkspace = { openworkServerClient: selectedWorkspaceEndpoint?.client ?? null,
     workspaceId: selectedWorkspaceEndpoint?.workspaceId ?? "" };
   const observedAutoSnapshot = useObservedAutoAccessSnapshot(autoAccessWorkspace);
   const observedAutoStatus = observedAutoSnapshot?.status === "success" ? observedAutoSnapshot.data : undefined;
-  const autoChecking = isDesktopRuntime() && observedAutoSnapshot?.status !== "error" && !observedAutoStatus;
+  const autoChecking = !healthcare && isDesktopRuntime() && observedAutoSnapshot?.status !== "error" && !observedAutoStatus;
   const newTaskModel = modelForNewTask(configuredNewTaskModel, observedAutoStatus, autoChecking);
-  const newTaskVariant = newChatDefault.variant;
+  const newTaskVariant = healthcare ? null : newChatDefault.variant;
   useWorkspaceDefaultModelSync({ endpoint: selectedWorkspaceEndpoint, connected: !selectedWorkspaceError,
     model: newTaskModel, variant: newTaskVariant, pending: autoChecking });
   const changeNewTaskModel = useCallback((model: ModelRef, variant: string | null = null) => {
@@ -3956,7 +3959,7 @@ export function SessionRoute() {
     <ConnectionCardResolverProvider value={cloudCodingSlots.resolveCard}>
     <SessionExtensionsProvider value={sessionExtensions}>
     <SessionPage
-      sandboxTrialNotice={<SandboxTrialNotice />}
+      sandboxTrialNotice={healthcare ? undefined : <SandboxTrialNotice />}
       ref={composerImpressionRef}
       currentSessionArchive={currentSessionArchive}
       currentSessionMenuActions={currentSessionMenuActions}
@@ -4005,11 +4008,11 @@ export function SessionRoute() {
       }}
       onOpenSettings={() => handleOpenSettings("/settings/general")}
       onOpenExtensions={() => handleOpenExtensions()}
-      onOpenProviderAuth={handleOpenProviderAuth}
+      onOpenProviderAuth={healthcare ? undefined : handleOpenProviderAuth}
       onChatFirstTask={handleChatFirstTask}
       chatFirstBusy={createWorkspaceBusy}
       newTaskComposer={newTaskComposerContext}
-      providerAuthModal={sessionProviderAuthSnapshot.providerAuthModalOpen ? {
+      providerAuthModal={!healthcare && sessionProviderAuthSnapshot.providerAuthModalOpen ? {
         open: true,
         loading: false,
         submitting: sessionProviderAuthSnapshot.providerAuthBusy,
@@ -4129,7 +4132,7 @@ export function SessionRoute() {
           />
         </WorkspaceProvider>
       ) : undefined)}
-      terminalOpen={terminalOpen}
+      terminalOpen={platform.capabilities.terminal && terminalOpen}
       onTerminalOpenChange={setTerminalOpen}
       onSessionTabsChange={(tabs) => {
         sessionTabNavRef.current = { ...sessionTabNavRef.current, options: tabs };
@@ -4371,11 +4374,11 @@ export function SessionRoute() {
       onOpenSettings={(route) => handleOpenSettings(route ?? "/settings/general")}
       onOpenExtensions={(section) => handleOpenExtensions(section)}
       onToggleSidebar={toggleSidebar}
-      onOpenAutomations={() => navigate(automationsRoute())}
+      onOpenAutomations={healthcare ? undefined : () => navigate(automationsRoute())}
       onOpenDashboard={() => navigate(dashboardRoute())}
       dashboardLabel={artifactsLabel}
       onCreateWorkspace={handleOpenCreateWorkspace}
-      modelOptions={commandPaletteModelOptions(paletteModelCatalog, modelPicker.actionOptions)}
+      modelOptions={healthcare ? undefined : commandPaletteModelOptions(paletteModelCatalog, modelPicker.actionOptions)}
       selectedModel={paletteSelectedModel}
       selectedModelBehavior={paletteSelectedModelBehavior}
       onSelectModel={(next, behavior) => {

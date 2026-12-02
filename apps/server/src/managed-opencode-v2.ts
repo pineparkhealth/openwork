@@ -5,7 +5,7 @@ import { agentPermissionEngineV2Rules, type AgentPermissionRule, type EngineV2Pe
 import type { OrganizationMcpServers } from "./organization-mcp-names.js";
 import { nativeModelVariants } from "@openwork/types/cloud-model-fast";
 import { gatewayBase } from "./gateway-quota.js";
-import { openworkAgentPermissionsV2PluginPath, openworkAutoRouteV2PluginPath, openworkContextV2PluginPath, openworkGatewayQuotaV2PluginPath, openworkMcpResultsV2PluginPath, openworkPrivateValuesV2PluginPath, openworkMcpReadinessV2PluginPath, openworkProviderFiltersV2PluginPath, openworkProviderKeysV2PluginPath, openworkProviderSyncV2PluginPath, openworkVisibleReasoningV2PluginPath } from "./openwork-extensions-plugin-path.js";
+import { openworkAgentPermissionsV2PluginPath, openworkAutoRouteV2PluginPath, openworkContextV2PluginPath, openworkGatewayQuotaV2PluginPath, openworkHealthcareElationV2PluginPath, openworkHealthcareSlackV2PluginPath, openworkMcpResultsV2PluginPath, openworkPrivateValuesV2PluginPath, openworkMcpReadinessV2PluginPath, openworkProviderFiltersV2PluginPath, openworkProviderKeysV2PluginPath, openworkProviderSyncV2PluginPath, openworkVisibleReasoningV2PluginPath } from "./openwork-extensions-plugin-path.js";
 import { DRIVE_UPLOAD_PERMISSION, GMAIL_DRAFT_PERMISSION, OUTLOOK_DRAFT_PERMISSION } from "./extensions/cloud-upload-constants.js";
 import { pathToFileURL } from "node:url";
 import { openworkSandboxV2PluginPath } from "./openwork-extensions-plugin-path.js";
@@ -47,6 +47,9 @@ export interface OpencodeV2ProviderSpec {
 }
 
 export interface ManagedOpencodeV2ServerOptions {
+  healthcareProvider?: OpencodeV2ProviderSpec;
+  healthcareSlack?: { url: string; token: string };
+  healthcareElation?: { url: string; token: string };
   cloudSkillFoldersDirectory?: string;
   isolateProjectConfig?: () => Promise<boolean>;
   bin: string;
@@ -213,6 +216,7 @@ export function renderOpencodeV2Config(input: {
   providerSyncPluginDirectory?: string;
   desktopSession?: string;
   providerFilters?: OpencodeV2ProviderFilters;
+  onlyProvider?: string;
   providerFiltersPluginDirectory?: string;
   providerKeysPluginDirectory?: string;
   mcpResultsPluginDirectory?: string;
@@ -227,6 +231,10 @@ export function renderOpencodeV2Config(input: {
   sandboxPluginDirectory?: string;
   privateValuesPluginDirectory?: string;
   privateValues?: { url: string; token: string };
+  healthcareSlackPluginDirectory?: string;
+  healthcareSlack?: { url: string; token: string };
+  healthcareElationPluginDirectory?: string;
+  healthcareElation?: { url: string; token: string };
   cloudSkillFoldersDirectory?: string;
   managedConfig?: Record<string, unknown>;
 }): Record<string, unknown> {
@@ -301,9 +309,9 @@ export function renderOpencodeV2Config(input: {
       package: pathToFileURL(input.gatewayQuotaPluginDirectory).href,
       options: { providers: gatewayProviders, ...(input.desktopSession ? { liveProviders: true } : {}) },
     }] : []),
-    ...(Object.keys(filters).length && input.providerFiltersPluginDirectory ? [{
+    ...((Object.keys(filters).length || input.onlyProvider) && input.providerFiltersPluginDirectory ? [{
       package: pathToFileURL(input.providerFiltersPluginDirectory).href,
-      options: { providers: filters },
+      options: { providers: filters, onlyProvider: input.onlyProvider },
     }] : []),
     ...(keyedProviders.length && input.providerKeysPluginDirectory ? [{
       package: pathToFileURL(input.providerKeysPluginDirectory).href,
@@ -325,6 +333,14 @@ export function renderOpencodeV2Config(input: {
       package: pathToFileURL(input.privateValuesPluginDirectory).href,
       ...(input.privateValues ? { options: input.privateValues } : {}),
     }] : []),
+    ...(input.healthcareSlackPluginDirectory && input.healthcareSlack ? [{
+      package: pathToFileURL(input.healthcareSlackPluginDirectory).href,
+      options: input.healthcareSlack,
+    }] : []),
+    ...(input.healthcareElationPluginDirectory && input.healthcareElation ? [{
+      package: pathToFileURL(input.healthcareElationPluginDirectory).href,
+      options: input.healthcareElation,
+    }] : []),
   ];
   const managed = input.managedConfig ?? {};
   const managedPermissions = Array.isArray(managed.permissions) ? managed.permissions.filter(isEngineV2PermissionRule) : [];
@@ -342,10 +358,22 @@ export function renderOpencodeV2Config(input: {
       { action: "edit", resource: `${input.cloudSkillFoldersDirectory}/*`, effect: "deny" as const },
     ] : []),
     ...(input.permissions ?? []),
+    ...(input.onlyProvider ? ["external_directory", "execute", "browser", "websearch", "webfetch", "shell", "subagent"]
+      .map(action => ({ action, resource: "*", effect: "deny" as const })) : []),
   ];
   return {
     ...managedRest,
     $schema: "https://opencode.ai/config.json",
+    ...(input.onlyProvider ? {
+      formatter: false,
+      update: "disable",
+      policies: [
+        { action: "provider.use", resource: "*", effect: "deny" },
+        { action: "provider.use", resource: input.onlyProvider, effect: "allow" },
+        ...["integration.connect", "mcp.use", "skill.use", "websearch.use"]
+          .map(action => ({ action, resource: "*", effect: "deny" })),
+      ],
+    } : {}),
     providers: { ...(isRecord(managedProviders) ? managedProviders : {}), ...providerConfig },
     ...(plugins.length || managedPlugins.length ? { plugins: [...plugins, ...managedPlugins] } : {}),
     ...(input.permissions || permissions.length ? { permissions } : {}),
@@ -432,10 +460,12 @@ async function createManagedOpencodeV2ServerInner(
   const sandboxPluginDirectory = join(instanceRoot, "sandbox-plugin");
   const agentPermissionsPluginDirectory = join(instanceRoot, "agent-permissions-plugin");
   const privateValuesPluginDirectory = join(instanceRoot, "private-values-plugin");
+  const healthcareSlackPluginDirectory = join(instanceRoot, "healthcare-slack-plugin");
+  const healthcareElationPluginDirectory = join(instanceRoot, "healthcare-elation-plugin");
   const password = randomBytes(24).toString("base64url");
   const username = "opencode";
   const sandboxBridge = options.contextTools?.sandbox;
-  const projectConfigDisabled = options.isolateProjectConfig ? await options.isolateProjectConfig() : sandboxBridge ? await (async () => {
+  const projectConfigDisabled = options.healthcareProvider ? true : options.isolateProjectConfig ? await options.isolateProjectConfig() : sandboxBridge ? await (async () => {
     try {
       const response = await loopbackFetch(sandboxBridge.url, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
@@ -451,6 +481,11 @@ async function createManagedOpencodeV2ServerInner(
   let skills: string[] = [...(options.skills ?? [])];
   let disabledProviderIds: string[] = [];
   let providerFilters: OpencodeV2ProviderFilters = {};
+  const healthcareProvider = options.healthcareProvider;
+  if (healthcareProvider) {
+    providers.set(healthcareProvider.id, healthcareProvider);
+    providerFilters[healthcareProvider.id] = { whitelist: healthcareProvider.models.map(model => model.id) };
+  }
   let writes: Promise<void> = Promise.resolve();
   let agentPermissionsPluginWritten = false;
   let appliedManagedConfig: string | null = null;
@@ -460,7 +495,17 @@ async function createManagedOpencodeV2ServerInner(
   const lock = managedOpencodeLock(join(configDir, "opencode.json"));
   const opencodeModelsUrl = (options.env?.OPENCODE_MODELS_URL ?? process.env.OPENCODE_MODELS_URL)?.replace(/\/+$/, "");
   const inherited = inheritedEngineEnv(options.env);
-  if (options.env?.OPENCODE_CONFIG) inherited.OPENCODE_CONFIG = options.env.OPENCODE_CONFIG;
+  if (options.env?.OPENCODE_CONFIG && !healthcareProvider) inherited.OPENCODE_CONFIG = options.env.OPENCODE_CONFIG;
+  if (healthcareProvider) {
+    const home = join(instanceRoot, "home");
+    await mkdir(home, { recursive: true, mode: 0o700 });
+    Object.assign(inherited, {
+      HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+      XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"),
+      XDG_CACHE_HOME: join(home, "cache"), XDG_STATE_HOME: join(home, "state"),
+    });
+    for (const name of [...ENGINE_PROXY_ENV, ...ENGINE_NO_PROXY_ENV, "OPENCODE_CLAUDE_PATH"]) delete inherited[name];
+  }
 
   await mkdir(options.rootDir, { recursive: true, mode: 0o700 });
   await chmod(options.rootDir, 0o700);
@@ -505,6 +550,18 @@ async function createManagedOpencodeV2ServerInner(
   await writeFile(join(privateValuesPluginDirectory, "package.json"), JSON.stringify({ type: "module" }), { mode: 0o600 });
   await writeFile(join(privateValuesPluginDirectory, "server.js"),
     `export { default } from ${JSON.stringify(pathToFileURL(openworkPrivateValuesV2PluginPath()).href)};\n`, { mode: 0o600 });
+  if (options.healthcareSlack) {
+    await mkdir(healthcareSlackPluginDirectory, { recursive: true, mode: 0o700 });
+    await writeFile(join(healthcareSlackPluginDirectory, "package.json"), JSON.stringify({ type: "module" }), { mode: 0o600 });
+    await writeFile(join(healthcareSlackPluginDirectory, "server.js"),
+      `export { default } from ${JSON.stringify(pathToFileURL(openworkHealthcareSlackV2PluginPath()).href)};\n`, { mode: 0o600 });
+  }
+  if (options.healthcareElation) {
+    await mkdir(healthcareElationPluginDirectory, { recursive: true, mode: 0o700 });
+    await writeFile(join(healthcareElationPluginDirectory, "package.json"), JSON.stringify({ type: "module" }), { mode: 0o600 });
+    await writeFile(join(healthcareElationPluginDirectory, "server.js"),
+      `export { default } from ${JSON.stringify(pathToFileURL(openworkHealthcareElationV2PluginPath()).href)};\n`, { mode: 0o600 });
+  }
   if (options.contextTools) {
     await mkdir(contextPluginDirectory, { recursive: true, mode: 0o700 });
     await writeFile(join(contextPluginDirectory, "package.json"), JSON.stringify({ type: "module" }), { mode: 0o600 });
@@ -522,13 +579,13 @@ async function createManagedOpencodeV2ServerInner(
   const child = spawn(options.bin, ["serve", "--hostname", hostname, "--port", String(port)], {
     env: {
       ...inherited,
-      ...(options.env?.OPENCODE_DISABLE_MODELS_FETCH ? { OPENCODE_DISABLE_MODELS_FETCH: options.env.OPENCODE_DISABLE_MODELS_FETCH } : {}),
+      ...(healthcareProvider ? { OPENCODE_DISABLE_MODELS_FETCH: "1" } : options.env?.OPENCODE_DISABLE_MODELS_FETCH ? { OPENCODE_DISABLE_MODELS_FETCH: options.env.OPENCODE_DISABLE_MODELS_FETCH } : {}),
       ...(options.providerSession ? { OPENWORK_PROVIDER_SESSION_FD: "3", OPENWORK_PROVIDER_SESSION_BROKER: providerCredentialBrokerPath } : {}),
       ...(projectConfigDisabled ? { OPENCODE_CONFIG_PROJECT_DISABLE: "1" } : {}),
       OPENCODE_PASSWORD: password,
       OPENCODE_DB: historyDatabase,
       OPENCODE_CONFIG_DIR: configDir,
-      ...(opencodeModelsUrl === undefined ? {} : { OPENCODE_MODELS_URL: opencodeModelsUrl }),
+      ...(opencodeModelsUrl === undefined || healthcareProvider ? {} : { OPENCODE_MODELS_URL: opencodeModelsUrl }),
     },
     stdio: ["ignore", "pipe", "pipe", options.providerSession ? "pipe" : "ignore"],
   });
@@ -619,15 +676,20 @@ async function createManagedOpencodeV2ServerInner(
       ...(options.providerSession ? { providerSyncPluginDirectory, desktopSession: options.providerSession.url } : {}),
       providerFiltersPluginDirectory,
       providerFilters,
+      onlyProvider: healthcareProvider?.id,
       providerKeysPluginDirectory,
       mcpResultsPluginDirectory,
       mcpReadinessPluginDirectory,
       visibleReasoningPluginDirectory,
-      autoRoutePluginDirectory,
+      autoRoutePluginDirectory: healthcareProvider ? undefined : autoRoutePluginDirectory,
       contextPluginDirectory,
       sandboxPluginDirectory,
       privateValuesPluginDirectory,
       ...(options.privateValues ? { privateValues: options.privateValues } : {}),
+      healthcareSlackPluginDirectory,
+      ...(options.healthcareSlack ? { healthcareSlack: options.healthcareSlack } : {}),
+      healthcareElationPluginDirectory,
+      ...(options.healthcareElation ? { healthcareElation: options.healthcareElation } : {}),
       contextTools: options.contextTools,
       ...(options.cloudSkillFoldersDirectory ? { cloudSkillFoldersDirectory: options.cloudSkillFoldersDirectory } : {}),
       ...(options.permissions ? { permissions: await options.permissions() } : {}),
@@ -700,10 +762,12 @@ async function createManagedOpencodeV2ServerInner(
     health,
     fetchJson,
     async injectProvider(spec) {
+      if (healthcareProvider) throw new Error("Healthcare profile manages providers.");
       providers.set(spec.id, spec);
       await writeConfig();
     },
     async setProviders(specs, disabled = [], filters = {}) {
+      if (healthcareProvider) throw new Error("Healthcare profile manages providers.");
       providerFilters = filters;
       providers.clear();
       for (const spec of specs) {

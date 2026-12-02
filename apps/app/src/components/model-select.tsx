@@ -1,5 +1,6 @@
 "use client";
 
+import { LOCAL_HEALTHCARE_MODEL_LABEL } from "@openwork/types/desktop-ipc";
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -12,6 +13,7 @@ import { useSetWorkspaceDefaultModel } from "@/react-app/kernel/use-workspace-mo
 import { useCheckDesktopRestriction } from "@/react-app/domains/cloud/desktop-config-provider";
 import { openAutoProviderSettings } from "@/react-app/domains/cloud/auto-access-ui";
 import { openProviderAuthEvent } from "@/react-app/shell/new-providers-listener";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { openComposerModelPickerEvent } from "@/app/lib/inference-access";
 import { fixedModelTitle, managesOwnBehavior, modelTitle, modelTriggerSettings, type RetainedModelSelection } from "@/react-app/domains/models/model-catalog";
 import { useModelPickerCatalogStore } from "@/react-app/domains/session/models/model-collections-store";
@@ -80,6 +82,9 @@ export function ModelSelect({ open, value, hideValue = false, onOpenChange, onCh
   });
   const openProvider = () => { onOpenChange(false); window.dispatchEvent(new Event(openProviderAuthEvent)); };
   const openSettings = () => { onOpenChange(false); openAutoProviderSettings(); };
+  if (isLocalHealthcareProfile()) {
+    return <span className="inline-flex h-9 items-center px-2.5 text-sm text-muted-foreground">{LOCAL_HEALTHCARE_MODEL_LABEL}</span>;
+  }
   return <Popover open={open} onOpenChange={(next) => {
     if (!next && choice.loginOpen) return;
     setFocusAlternative(false); onOpenChange(next);

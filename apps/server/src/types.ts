@@ -118,6 +118,7 @@ export interface ServerConfig {
   freshInstallEngine?: "v2";
   engineAutoUpgrade?: boolean;
   engineForcePolicy?: boolean;
+  healthcareLocal?: boolean;
 }
 
 export interface Capabilities {

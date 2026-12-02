@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { isWebDeployment } from "@/app/lib/openwork-deployment";
 import { hydrateOpenworkServerSettingsFromEnv } from "@/app/lib/openwork-server";
 import { isDesktopRuntime } from "@/app/utils";
@@ -70,10 +71,12 @@ export function EnterpriseAwareAppProviders({ children }: AppProvidersProps) {
           <BrandThemeProvider>
             <RestrictionNoticeProvider>
               <LocalProvider>
-                <RunnerBridge />
+                {!isLocalHealthcareProfile() && <>
+                  <RunnerBridge />
+                  <AutoRejectedTurnRecoveryBridge />
+                  <FreeAutoAnalyticsBridge />
+                </>}
                 <GlobalQueueDrainerBridge />
-                <AutoRejectedTurnRecoveryBridge />
-                <FreeAutoAnalyticsBridge />
                 <KeepAwakeBridge />
                 <ReloadCoordinatorProvider>{children}</ReloadCoordinatorProvider>
                 <LinkOpenDialog />

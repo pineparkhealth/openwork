@@ -44,6 +44,15 @@ export function prepareBlankSlateProfile({
 
   const paths = pathApi(platform);
   const rootPath = createTempRoot(paths.join(temporaryDirectory, "openwork-test-profile-"));
+  return prepareIsolatedDesktopState(rootPath, { env, platform, createDirectory });
+}
+
+export function prepareIsolatedDesktopState(rootPath, {
+  env = process.env,
+  platform = process.platform,
+  createDirectory = (directory) => { mkdirSync(directory, { recursive: true, mode: 0o700 }); },
+} = {}) {
+  const paths = pathApi(platform);
   const userDataPath = paths.join(rootPath, "electron", "user-data");
   const homePath = paths.join(rootPath, "home");
   const openworkConfigPath = paths.join(rootPath, "openwork", "config");

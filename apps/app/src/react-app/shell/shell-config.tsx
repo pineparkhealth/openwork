@@ -1,6 +1,17 @@
 /** @jsxImportSource react */
 import { createContext, useCallback, use, useMemo, useState, type ReactNode } from "react";
 
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
+
+const LOCAL_HEALTHCARE_SHELL = {
+  cloudSignin: false,
+  browser: false,
+  docsButton: false,
+  feedbackButton: false,
+  notifications: false,
+  starterCards: false,
+} as const;
+
 export type ShellConfig = {
   appName: string;
   statusBar: boolean;
@@ -78,7 +89,7 @@ export function ShellConfigProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<ShellConfigContextValue>(
-    () => ({ config, update, reset }),
+    () => ({ config: isLocalHealthcareProfile() ? { ...config, ...LOCAL_HEALTHCARE_SHELL } : config, update, reset }),
     [config, update, reset],
   );
 

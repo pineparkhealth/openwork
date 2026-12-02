@@ -1,3 +1,4 @@
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { freeAutoSwitchedOff } from "@/app/lib/inference-access";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { CloudImportedProvider } from "@/app/cloud/import-state";
@@ -74,7 +75,7 @@ export function useModelCatalog(input: UseModelCatalogInput): ModelCatalogView {
 
   const runtime = useMemo(() => providers.data?.all ? runtimeModelOptions(providers.data, input.isNewProvider) : null, [providers.data, input.isNewProvider]);
   const restrictToCloud = checkRestriction({ restriction: "allowCustomProviders" });
-  const autoPresent = Boolean(runtime?.some(isAutoModel) || input.fallbackOptions?.some(isAutoModel) || (input.current && isAutoModel(input.current)));
+  const autoPresent = !isLocalHealthcareProfile() && Boolean(runtime?.some(isAutoModel) || input.fallbackOptions?.some(isAutoModel) || (input.current && isAutoModel(input.current)));
   const { query: autoQuery } = useAutoAccess(autoPresent);
   const autoStatus = autoQuery.data;
   const autoPending = autoPresent && autoQuery.isPending && autoQuery.fetchStatus !== "idle";
