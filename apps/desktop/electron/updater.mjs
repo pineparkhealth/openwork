@@ -324,6 +324,46 @@ export function preventPendingUpdaterInstall(updater) {
   if (updater) updater.autoInstallOnAppQuit = false;
 }
 
+export function registerDisabledUpdaterIpc({ app, ipcMain }) {
+  const unavailable = { ok: false, reason: "disabled" };
+  const channel = {
+    channel: "stable",
+    currentVersion: app.getVersion(),
+    disabled: true,
+    feedUrl: null,
+  };
+
+  ipcMain.handle("openwork:recovery:recordHealthy", async () => unavailable);
+  ipcMain.handle("openwork:recovery:list", async () => ({ releases: [] }));
+  ipcMain.handle("openwork:recovery:use", async () => unavailable);
+  ipcMain.handle("openwork:recovery:restorePrevious", async () => unavailable);
+  ipcMain.handle("openwork:recovery:evalSnapshot", async () => ({
+    candidates: [],
+    releases: [],
+    installRequests: [],
+    openedArtifactUrls: [],
+    quitRequested: false,
+  }));
+  ipcMain.handle("openwork:updater:getChannel", async () => channel);
+  ipcMain.handle("openwork:updater:setChannel", async () => channel);
+  ipcMain.handle("openwork:updater:check", async () => ({
+    ...channel,
+    available: false,
+    latestVersion: null,
+    reason: "disabled",
+    releaseDate: null,
+    releaseNotes: null,
+    totalBytes: null,
+  }));
+  ipcMain.handle("openwork:updater:download", async () => unavailable);
+  ipcMain.handle("openwork:updater:installAndRestart", async () => unavailable);
+
+  return {
+    ensureAutoUpdater: async () => null,
+    holdInstallForSessionEnd: () => {},
+  };
+}
+
 export function registerUpdaterIpc({
   app,
   ipcMain,

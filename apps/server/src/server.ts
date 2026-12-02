@@ -1,3 +1,6 @@
+import { assertHealthcareModelSelection, assertHealthcareRoute } from "./healthcare-policy.js";
+import { HEALTHCARE_PROVIDER } from "./healthcare-inference.js";
+import type { HealthcareElationCredentials } from "./healthcare-elation-bridge.js";
 import { cloudComputerCall, cloudComputerFor, cloudComputerJson, startCloudComputerBridge } from "./cloud-computer.js";
 import { invalidateOpenWorkConnectSkillCatalogCache } from "./connect-skill-catalog.js";
 import { createV2SessionHomes, nativeSession, nativeSessionDirectory } from "./opencode-v2-session-home.js";
@@ -774,11 +777,20 @@ const STARTUP_PROVIDER_AUTH_RETRY_DELAYS_MS = [2_000, 10_000, 30_000, 120_000];
 
 export async function startServer(
   config: ServerConfig,
-  options: { deferManagedEngineStartup?: boolean } = {},
+  options: {
+    deferManagedEngineStartup?: boolean;
+    healthcareOpenAIKey?: string;
+    healthcareSlackToken?: () => string | null | undefined;
+    healthcareElationCredentials?: () => HealthcareElationCredentials | null | undefined;
+  } = {},
 ): Promise<ServeResult & {
   completeManagedEngineStartup: () => Promise<void>;
   setEngineForcePolicy: EngineV2Preview["setForcePolicy"];
+  engineV2Status: EngineV2Preview["status"];
 }> {
+  if (Boolean(config.healthcareLocal) !== Boolean(options.healthcareOpenAIKey)) {
+    throw new Error("Healthcare policy and the OpenAI project key must be configured together.");
+  }
   let managedEngineReady = options.deferManagedEngineStartup !== true;
   let stopped = false;
   let taskRecovery: Awaited<ReturnType<typeof createTaskRecovery>> | undefined;
@@ -791,7 +803,7 @@ export async function startServer(
   const logger = createServerLogger(config);
   watchDiskSpace(runtimeStorageDir(config));
   try {
-    await reconcileLocalManagedMcpRuntimeEntries(config);
+    if (!config.healthcareLocal) await reconcileLocalManagedMcpRuntimeEntries(config);
   } catch (error) {
     logger.log("warn", "Failed to reconcile OpenWork-managed MCP connections during startup.", {
       error: error instanceof Error ? error.message : "unknown",
@@ -830,8 +842,11 @@ export async function startServer(
   const engineV2Preview: EngineV2Preview = createEngineV2Preview({ config, env, deferStart: true,
     autoUpgradeIdle: async () => (await describeV1EngineActivity(config)).verdict === "idle",
     autoUpgradeError: (error) => logger.log("warn", "Automatic engine upgrade failed; keeping v1", { error }),
-    providerSession: () => cloudProviderSync.providerBridgeSession(),
-    hostReadRequest,
+    healthcareOpenAIKey: options.healthcareOpenAIKey,
+    healthcareSlackToken: options.healthcareSlackToken,
+    healthcareElationCredentials: options.healthcareElationCredentials,
+    providerSession: config.healthcareLocal ? undefined : () => cloudProviderSync.providerBridgeSession(),
+    hostReadRequest: config.healthcareLocal ? undefined : hostReadRequest,
     prepareDriveUpload: createDriveUploadPreflight(config, hostReadRequest),
     fileSends: { approvals: fileSendApprovals, approvedRequest: (path, init) => hostReadRequest(path, init, undefined, true) },
   });
@@ -868,7 +883,7 @@ export async function startServer(
     }).catch(() => undefined);
     if (config.workspaces.length > 0 || enginePoolForConfig(config)) cloudProviderSync.markReloadPending();
   };
-  const stopCloudComputer = await startCloudComputerBridge(config);
+  const stopCloudComputer = config.healthcareLocal ? async () => {} : await startCloudComputerBridge(config);
   const routes = createRoutes(
     config,
     approvals,
@@ -995,6 +1010,7 @@ export async function startServer(
           const actor = await requireClient(request, config, tokens);
           assertOpencodeProxyAllowed(actor, request.method, mount.restPath);
           await validateEngineRequestBody(request);
+          if (config.healthcareLocal) await assertHealthcareModelSelection(request, mount.restPath);
           const workspace = await resolveWorkspaceWithoutBootstrap(config, mount.workspaceId);
           const currentTaskAccess = isV2CurrentTaskRequest(request.method, mount.restPath);
           if (request.method === "POST" && /^\/opencode2\/api\/session\/[^/]+\/command\/?$/.test(mount.restPath)) {
@@ -1063,6 +1079,15 @@ export async function startServer(
 
       if (request.method === "OPTIONS") {
         return finalize(new Response(null, { status: 204 }));
+      }
+
+      if (config.healthcareLocal) {
+        try { assertHealthcareRoute(request.method, url.pathname); }
+        catch (error) {
+          const apiError = error instanceof ApiError ? error : new ApiError(400, "invalid_path", "Invalid request path.");
+          recordApiError(apiError);
+          return finalize(jsonResponse(formatError(apiError), apiError.status));
+        }
       }
 
       const canonicalOpencodeMount = parseWorkspaceOpencodeMount(url.pathname);
@@ -1231,10 +1256,10 @@ export async function startServer(
   }
   engineV2Preview.start();
   const sandboxWorkspace = findManagedEngineWorkspace(config.workspaces);
-  if (sandboxWorkspace) void localSandboxRuntime(config).prepare(sandboxWorkspace.path, "startup");
+  if (!config.healthcareLocal && sandboxWorkspace) void localSandboxRuntime(config).prepare(sandboxWorkspace.path, "startup");
 
   resetManagedProviderAuthCache();
-  if (!options.deferManagedEngineStartup) {
+  if (!config.healthcareLocal && !options.deferManagedEngineStartup) {
     void syncManagedProviderAuth({ config, env, logger: toManagedProviderAuthLogger(logger) })
       .then((result) => {
         if (result.delivered.length > 0 || result.removed.length > 0) {
@@ -1268,6 +1293,7 @@ export async function startServer(
   return {
     ...server,
     setEngineForcePolicy: (policy) => engineV2Preview.setForcePolicy(policy),
+    engineV2Status: () => engineV2Preview.status(),
     completeManagedEngineStartup: async () => {
       if (managedEngineReady) return;
       const pool = enginePoolForConfig(config);
@@ -1514,9 +1540,9 @@ async function forwardOpencodeV2Request(input: {
     const mcpPayload: unknown = mcpResponse.ok ? await mcpResponse.json() : null;
     const connectReady = isRecord(mcpPayload) && Array.isArray(mcpPayload.data) && mcpPayload.data.some((entry) =>
       isRecord(entry) && entry.name === "openwork-cloud" && isRecord(entry.status) && entry.status.status === "connected");
-    const organizationPrompts = (await readGlobalRuntimeOpencodeConfig(input.config)).managedPrompt;
+    const organizationPrompts = input.config.healthcareLocal ? undefined : (await readGlobalRuntimeOpencodeConfig(input.config)).managedPrompt;
     const value = buildOpenWorkV2Instructions(connectReady, organizationPrompts);
-    const configured = ENGINE_IGNORES_CONFIGURED_INSTRUCTIONS
+    const configured = !input.config.healthcareLocal && ENGINE_IGNORES_CONFIGURED_INSTRUCTIONS
       ? await readConfiguredInstructions(input.workspace.path).catch(() => undefined)
       : null;
     const entryUrl = (key: string) => {
@@ -1577,7 +1603,10 @@ async function forwardOpencodeV2Request(input: {
       }
       return { id: value.id, name: value.name };
     };
-    const data = Array.isArray(raw) ? raw.map(publicProvider) : publicProvider(raw);
+    const providers = input.config.healthcareLocal
+      ? (Array.isArray(raw) ? raw : [raw]).filter(provider => isRecord(provider) && provider.id === HEALTHCARE_PROVIDER)
+      : raw;
+    const data = Array.isArray(providers) ? providers.map(publicProvider) : publicProvider(providers);
     return jsonResponse({ data });
   }
   if (method === "GET" && /^\/api\/model(?:\/|$)/.test(decodeURIComponent(forwardedPath)) && response.ok) {
@@ -3518,9 +3547,9 @@ function createRoutes(
     });
   }
   addRoute(routes, "GET", "/managed-policy/remote-computers", "client", async () =>
-    jsonResponse({ enabled: true }));
+    jsonResponse({ enabled: !config.healthcareLocal }));
   addRoute(routes, "GET", "/managed-policy/browser-secret-handles", "client", async () =>
-    jsonResponse({ enabled: true }));
+    jsonResponse({ enabled: !config.healthcareLocal }));
   addRoute(routes, "GET", "/managed-policy/personal-agents", "client", async () => {
     const response = jsonResponse({ enabled: await managedDesktopPolicy(config).personalAgentsEnabled() });
     response.headers.set("Cache-Control", "no-store");

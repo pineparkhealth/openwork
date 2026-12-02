@@ -85,6 +85,7 @@ import type { NewTaskComposerContext, NewTaskComposerHandoff } from "./new-task-
 import type { SessionCloudMcpMaintenanceState } from "../../connections/use-session-mcp-maintenance";
 import { OwDotTicker } from "../../../shell/dot-ticker";
 import { useReactRenderWatchdog } from "../../../shell/react-render-watchdog";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { useShellConfig } from "../../../shell/shell-config";
 import { type SidePanelItem, useUiStateStore } from "../../../shell/ui-state-store";
 import type { SessionNumberShortcutsState } from "../../../shell/session-number-shortcuts";
@@ -668,7 +669,7 @@ export function SessionPage(props: SessionPageProps) {
   }, [panelSessionId]);
 
   const browserPresentation = useBrowserPresentationController({
-    enabled: isElectronRuntime(),
+    enabled: isElectronRuntime() && shellConfig.browser,
     sessionKey: sidePanelSessionKey,
     visibleSessionId: panelSessionId ?? null,
     sidePanel: activeSidePanel,
@@ -681,7 +682,8 @@ export function SessionPage(props: SessionPageProps) {
   const flatPanesEnabled = useDesktopFeature("flatSessionPanes");
   const flatPanes = flatPanesEnabled && compactChrome && !props.developerMode && props.primarySurface !== "flat";
   const [primaryChatElement, setPrimaryChatElement] = useState<HTMLElement | null>(null);
-  const computerUse = isElectronRuntime();
+  const healthcare = isLocalHealthcareProfile();
+  const computerUse = !healthcare && isElectronRuntime();
   useComputerEndTurn(props.runtimeSessionStatusById, computerUse);
   useBrowserAgentTurns(props.runtimeSessionStatusById);
 
@@ -1725,7 +1727,7 @@ export function SessionPage(props: SessionPageProps) {
                   ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
-              {!isElectronRuntime() && props.openworkServerClient ? <CloudComputerControl client={props.openworkServerClient} /> : null}
+              {!healthcare && !isElectronRuntime() && props.openworkServerClient ? <CloudComputerControl client={props.openworkServerClient} /> : null}
               {computerUse && props.selectedSessionId ? <ComputerControl key={props.selectedSessionId} sessionId={props.selectedSessionId} /> : null}
               {flatPanes && sidePanelOpen ? null : (
               <Tooltip>
@@ -2236,7 +2238,7 @@ export function SessionPage(props: SessionPageProps) {
           />
           {!compactChrome || props.developerMode ? <aside className={cn("w-10 shrink-0 flex-col items-center gap-1 px-1 py-2 text-muted-foreground mac:titlebar-no-drag", props.developerMode ? "flex" : "hidden", props.primarySurface !== "flat" && "lg:flex")}>
             {!compactChrome ? <>
-            {isElectronRuntime() && browserPresentation.enabled ? <BrowserRailButton controller={browserPresentation} /> : isElectronRuntime() ? (
+            {browserPresentation.enabled ? <BrowserRailButton controller={browserPresentation} /> : isElectronRuntime() && shellConfig.browser ? (
               <Button
                 variant="ghost"
                 size="icon-sm"

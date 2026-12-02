@@ -1,3 +1,4 @@
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { useMemo } from "react";
 
 import {
@@ -36,7 +37,8 @@ export function useAppActionPaletteItems(input: {
       close();
       run(target);
     };
-    const actions = APP_ACTIONS.filter((definition) => !ALREADY_IN_PALETTE.has(definition.id))
+    const actions = APP_ACTIONS.filter(({ id }) => !ALREADY_IN_PALETTE.has(id)
+      && !(isLocalHealthcareProfile() && ["browser.open", "dictation.toggle", "settings.computer"].includes(id)))
       .map<PaletteItem>((definition) => {
         const keys = actionKeys(state, definition.id) ?? definition.fixedKeys?.chord ?? null;
         const shortcut = keys ? formatChord(keys, os) : undefined;

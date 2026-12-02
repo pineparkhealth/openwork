@@ -1,3 +1,5 @@
+import { LOCAL_HEALTHCARE_MODEL } from "@openwork/types/desktop-ipc";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import type { CloudImportedProvider } from "@/app/cloud/import-state";
 import type { ModelOption, ModelRef } from "@/app/types";
 import { getModelBehaviorSummary } from "@/app/lib/model-behavior";
@@ -53,6 +55,10 @@ export type ModelCatalog = {
 
 export function buildModelCatalog(input: ModelCatalogInput): ModelCatalog {
   const runtime = input.runtime;
+  if (isLocalHealthcareProfile()) {
+    const options = (runtime ?? []).filter(option => modelRefKey(option) === modelRefKey(LOCAL_HEALTHCARE_MODEL));
+    return { known: options, options };
+  }
   const fallback = input.fallback ?? [];
   const merged = withImportedModelMetadata(mergeModelOptions(input.pending ?? [], mergeModelOptions(runtime ?? [], fallback)), input.imports ?? {})
     .map((option) => input.gatewayProviderIds?.has(option.providerID) ? { ...option, source: "gateway" as const } : option);

@@ -1,4 +1,4 @@
-import { isElectronRuntime } from "./runtime-env";
+import { isElectronRuntime, isLocalHealthcareProfile } from "./runtime-env";
 
 export type PlatformCapabilities = {
   nativeFilePicker: boolean;
@@ -12,11 +12,12 @@ export type PlatformCapabilities = {
 
 export function platformCapabilities(): PlatformCapabilities {
   const desktop = isElectronRuntime();
+  const healthcare = isLocalHealthcareProfile();
   return {
     nativeFilePicker: desktop,
     revealInFileManager: desktop,
-    terminal: desktop,
-    autoUpdate: desktop,
+    terminal: desktop && !healthcare,
+    autoUpdate: desktop && !healthcare,
     osNotifications: desktop,
     localRuntimeControl: desktop,
     desktopBootstrap: desktop,

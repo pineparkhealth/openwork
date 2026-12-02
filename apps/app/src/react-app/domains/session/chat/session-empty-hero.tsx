@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, X, Zap } from "lucide-react";
 
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { DEFAULT_MODEL } from "@/app/constants";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DescriptiveButton, DescriptiveButtonTitle } from "@/components/descriptive-button";
@@ -72,6 +73,7 @@ export type SessionEmptyHeroProps = {
 };
 
 export function SessionEmptyHero(props: SessionEmptyHeroProps) {
+  const healthcare = isLocalHealthcareProfile();
   const persistedDraft = useNewTaskDraftState(props.composer?.draftScope, props.composer?.workspaceId, props.composer?.draftSessionId);
   const [prompt, setPromptState] = useState(() => (
     props.composer?.draftOwnerKey ? useComposerStateStore.getState().sessions[props.composer.draftOwnerKey]?.draft : undefined
@@ -133,7 +135,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
 
   const onFreeStarterModel = props.composer?.selectedModel.providerID === DEFAULT_MODEL.providerID;
   const showModelsHint =
-    openWorkModelsPromoEligible &&
+    !healthcare && openWorkModelsPromoEligible &&
     !modelsPromoHidden &&
     !props.composer?.openWorkModelsEntitled &&
     onFreeStarterModel;
@@ -185,8 +187,10 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
       </div>
 
       <div ref={composerDockRef} onFocusCapture={() => setComposing(true)} data-empty-composer-dock className="max-lg:sticky max-lg:bottom-0 max-lg:order-last max-lg:mt-auto max-lg:shrink-0 max-lg:bg-dls-surface">
-      <RemoteAccessAsk />
-      <SignInHandoffNotice workspaceId={props.composer?.workspaceId} sessionId={null} hasDraft={Boolean(persistableComposerDraftText(prompt).trim())} />
+      {!healthcare ? <>
+        <RemoteAccessAsk />
+        <SignInHandoffNotice workspaceId={props.composer?.workspaceId} sessionId={null} hasDraft={Boolean(persistableComposerDraftText(prompt).trim())} />
+      </> : null}
       <NewTaskComposer
         draft={prompt}
         onDraftChange={setPrompt}
@@ -225,7 +229,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
         </div>
       ) : null}
 
-      {!showModelsHint && canAddProviders && props.providerCount === 0 && props.onOpenProviderAuth ? (
+      {!healthcare && !showModelsHint && canAddProviders && props.providerCount === 0 && props.onOpenProviderAuth ? (
         <button
           type="button"
           className="flex w-full items-start gap-3 rounded-xl border border-blue-7/50 bg-blue-2/40 p-3.5 text-left transition-colors hover:bg-blue-3/50"
@@ -241,7 +245,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
         </button>
       ) : null}
 
-      <div data-empty-suggestions hidden={hideIntroduction} className={hideIntroduction ? "hidden" : "grid gap-2 sm:grid-cols-2"}>
+      {!healthcare ? <div data-empty-suggestions hidden={hideIntroduction} className={hideIntroduction ? "hidden" : "grid gap-2 sm:grid-cols-2"}>
         {suggestions.map((suggestion) => (
           <DescriptiveButton
             key={suggestion.title}
@@ -252,7 +256,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
             <DescriptiveButtonTitle>{suggestion.title}</DescriptiveButtonTitle>
           </DescriptiveButton>
         ))}
-      </div>
+      </div> : null}
     </div>
   );
 }

@@ -18,6 +18,9 @@ import {
 import { t } from "../../../../i18n";
 import type { SettingsTab } from "../../../../app/types";
 import { Button } from "@/components/ui/button";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
+import { HealthcareSlackConnection } from "./healthcare-slack-connection";
+import { HealthcareElationConnection } from "./healthcare-elation-connection";
 
 export type GeneralSettingsViewProps = {
   onNavigateTab: (tab: SettingsTab) => void;
@@ -103,6 +106,12 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
           Global
         </div>
         <div className="grid grid-cols-2 gap-2">
+          {isLocalHealthcareProfile() ? (
+            <>
+              <HealthcareSlackConnection />
+              <HealthcareElationConnection />
+            </>
+          ) : null}
           {globalCards.map((card) => (
             <SettingsCard
               key={card.tab}

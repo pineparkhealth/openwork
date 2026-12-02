@@ -8,6 +8,7 @@ const { buildCommandPaletteSettingsItems } = await import("../src/react-app/shel
 
 afterEach(() => {
   Reflect.deleteProperty(window, "__OPENWORK_ELECTRON__");
+  Reflect.deleteProperty(window, "__OPENWORK_LOCAL_HEALTHCARE__");
 });
 
 afterAll(async () => {
@@ -36,4 +37,10 @@ test("on desktop, Cmd+K offers every settings page the sidebar shows, including 
 
 test("in a browser, Cmd+K leaves out Computer use like the sidebar does", () => {
   expect(paletteSettingsIds()).not.toContain("settings:computer");
+});
+
+test("the local healthcare profile offers only local appearance and shortcut settings", () => {
+  Reflect.set(window, "__OPENWORK_ELECTRON__", {});
+  Reflect.set(window, "__OPENWORK_LOCAL_HEALTHCARE__", true);
+  expect(paletteSettingsIds()).toEqual(["settings:general", "settings:appearance", "settings:shortcuts"]);
 });

@@ -110,6 +110,7 @@ import {
 
 import { SidebarContext, useSidebarContext } from "./app-sidebar-provider";
 import { RemoteTaskSidebarRows } from "./remote-task-sidebar-rows";
+import { isLocalHealthcareProfile } from "@/app/lib/runtime-env";
 import { AccountStatusMenu, type AccountStatusMenuProps } from "./account-status-menu";
 import { ActivationCard } from "../../cloud/activation/activation-card";
 import { usePlatform } from "../../../kernel/platform";
@@ -695,6 +696,7 @@ function isSessionActivityStatus(status: string | undefined): status is SessionA
 }
 
 export function AppSidebar(props: AppSidebarProps) {
+  const healthcare = isLocalHealthcareProfile();
   const { open, isMobile } = useSidebar();
   const extensions = useSessionExtensions();
   const expandedWorkspaceIdList = useUiStateStore((state) => state.expandedWorkspaceIds);
@@ -815,6 +817,7 @@ export function AppSidebar(props: AppSidebarProps) {
 
   const brandLogoUrl = useBrandLogoUrl();
   const brandAppName = useBrandAppName();
+  const displayedBrandName = healthcare ? "Pine Park Health" : brandAppName;
   const pinnedSessions = React.useMemo(
     () => buildGlobalPinnedSessions(props.workspaceSessionGroups, pinnedIds),
     [pinnedIds, props.workspaceSessionGroups],
@@ -853,8 +856,23 @@ export function AppSidebar(props: AppSidebarProps) {
           </div>
         ) : (
           <div data-sidebar-brand className="flex h-11 min-w-0 flex-1 items-center gap-1.5 pl-4 pr-1">
-            <img src={resolveExtensionIconSrc("/openwork-sidebar-mark.svg")} alt="" className="size-5 shrink-0 object-contain dark:invert" />
-            <span className="truncate text-[15px] font-medium tracking-[-0.4px]" title={brandAppName}>{brandAppName}</span>
+            {healthcare ? (
+              <span
+                aria-hidden="true"
+                className="flex size-5 shrink-0 items-center justify-center rounded-md bg-foreground text-[11px] font-semibold text-background"
+              >
+                P
+              </span>
+            ) : (
+              <img src={resolveExtensionIconSrc("/openwork-sidebar-mark.svg")} alt="" className="size-5 shrink-0 object-contain dark:invert" />
+            )}
+            <span
+              className="truncate text-[15px] font-medium tracking-[-0.4px]"
+              data-testid={healthcare ? "pine-park-health-brand" : undefined}
+              title={displayedBrandName}
+            >
+              {displayedBrandName}
+            </span>
           </div>
         )}
         {open || isMobile ? <SidebarActions onOpenSessionSearch={props.onOpenSessionSearch} /> : null}
@@ -907,12 +925,12 @@ export function AppSidebar(props: AppSidebarProps) {
                 onSelect={props.onOpenAutomations}
               />
             ) : null}
-            <SidebarDestination
+            {!healthcare ? <SidebarDestination
               active={props.extensionsActive === true}
               icon={LayoutGrid}
               label={t("settings.tab_extensions")}
               onSelect={props.onOpenExtensions}
-            />
+            /> : null}
             {props.mobileChatActions}
           </SidebarMenu>
         </SidebarHeader>
@@ -987,8 +1005,18 @@ export function AppSidebar(props: AppSidebarProps) {
         </SidebarReorderScope>
 
         <SidebarFooter className="border-t border-sidebar-border/60 p-1.5 pe-0">
-          <ActivationCard onOpenExtensions={props.onOpenExtensions} />
-          <AccountStatusMenu {...props.status} onOpenAccountSettings={props.onOpenAccountSettings} />
+          {healthcare ? (
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton onClick={props.onOpenAccountSettings}>
+                  <span>{t("settings.tab_general")}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          ) : <>
+            <ActivationCard onOpenExtensions={props.onOpenExtensions} />
+            <AccountStatusMenu {...props.status} onOpenAccountSettings={props.onOpenAccountSettings} />
+          </>}
         </SidebarFooter>
 
         <SidebarRail

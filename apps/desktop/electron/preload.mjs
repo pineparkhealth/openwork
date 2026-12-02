@@ -155,6 +155,8 @@ try {
   desktopDistribution = null;
 }
 
+contextBridge.exposeInMainWorld("__OPENWORK_LOCAL_HEALTHCARE__", process.env.OPENWORK_HEALTHCARE_LOCAL === "1");
+
 contextBridge.exposeInMainWorld("__OPENWORK_ELECTRON__", {
   invokeDesktop(command, ...args) {
     return ipcRenderer.invoke("openwork:desktop", command, ...args);

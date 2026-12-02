@@ -30,8 +30,8 @@
     {
       "host": "api.openai.com",
       "kind": "fetched",
-      "components": ["renderer", "server", "den"],
-      "purpose": "Direct OpenAI Realtime voice, image generation, and native model requests when an OpenAI provider is configured. Den retrieves safety case metadata when safety notice handling is configured.",
+      "components": ["desktop", "renderer", "server", "den"],
+      "purpose": "Local healthcare profile inference, direct OpenAI Realtime voice, image generation, and native model requests when an OpenAI provider is configured. Den retrieves safety case metadata when safety notice handling is configured.",
       "requirement": "opt-in",
       "blockedEffect": "Direct OpenAI voice, image, or native model requests fail for users who configured OpenAI. Den cannot verify or import safety cases.",
       "override": null
@@ -71,6 +71,15 @@
       "requirement": "opt-in",
       "blockedEffect": "The configured Daytona computer cannot connect; local computer use and other targets are unaffected.",
       "override": "OPENWORK_COMPUTER_DAYTONA_SANDBOX / DAYTONA_API_URL / DAYTONA_TARGET"
+    },
+    {
+      "host": "app.elationemr.com",
+      "kind": "fetched",
+      "components": ["desktop", "server"],
+      "purpose": "The local healthcare profile verifies explicitly submitted production Elation client credentials and performs user-requested read-only patient chart queries.",
+      "requirement": "opt-in",
+      "blockedEffect": "The local healthcare profile cannot verify or use a production Elation connection.",
+      "override": null
     },
     {
       "host": "app.openwork.software",
@@ -295,6 +304,24 @@
       "purpose": "Skill index $schema identifier used for validation; OpenWork does not fetch the schema URL.",
       "requirement": "optional",
       "blockedEffect": "No runtime network effect.",
+      "override": null
+    },
+    {
+      "host": "sandbox.elationemr.com",
+      "kind": "fetched",
+      "components": ["desktop", "server"],
+      "purpose": "The local healthcare profile verifies explicitly submitted sandbox Elation client credentials and performs user-requested read-only synthetic patient chart queries.",
+      "requirement": "opt-in",
+      "blockedEffect": "The local healthcare profile cannot verify or use an Elation sandbox connection.",
+      "override": null
+    },
+    {
+      "host": "slack.com",
+      "kind": "fetched",
+      "components": ["desktop", "server"],
+      "purpose": "The local healthcare profile verifies an explicitly submitted Slack bot token, encrypts it locally, and uses it for read-only channel access requested in chat.",
+      "requirement": "opt-in",
+      "blockedEffect": "The local healthcare profile cannot verify, save, or use a Slack connection.",
       "override": null
     },
     {
