@@ -104,7 +104,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "3.10.1",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "sharp": "0.35.5",
     "stripe": "^22.1.1",
     "three": "0.186.1",
